@@ -240,9 +240,10 @@ the code that draws the data panels of its figures.
   Supplementary Fig. S7). For D3, the export every method read is built from the CRCNS download, with the
   ROI of each cell from `reproduce/cai1_rois`, drawn by hand once, blind to all methods (the dataset ships
   none).
-- **With the authors' recordings:** D1, D6 and D7 are available on request,
-  as the documented input files that the builders below read, with imaging locations and recordings named
-  generically.
+- **With the recordings of D1, D6 and D7:** these datasets were recorded in the laboratory of Axel Nimmerjahn
+  (Salk Institute). They are available from the corresponding authors of the paper on request and with his
+  permission, as the documented input files that the builders below read, with imaging locations and
+  recordings named generically.
   Their settings, the ROI detection, the builders of their tests and the statistics of their
   tables are here: `reproduce/astrid_repro/d1.py`, `d7.py` and `d6.py` read documented input files (the ROIs, the
   AQuA2 event counts and the movies, on D6 the two channels of each recording), add the known signals of the
