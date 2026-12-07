@@ -284,11 +284,40 @@ def test_export_is_the_peers_case_format(tmp_path: Path) -> None:
         assert np.allclose(z["amplitude"] * h[roi].mean(), ref, rtol=1e-6)
         box = dilate(roi, 15) & loc.inner                                 # 30 um around the ROI, inside the border
         assert (r0, c0) == tuple(np.argwhere(box).min(axis=0)) and (r1, c1) == tuple(np.argwhere(box).max(axis=0) + 1)
-    with np.load(out / "M-003_masks.npz") as m:                           # the added astrocyte's support is an atom
+    with np.load(out / "M-003_masks.npz") as m:   # the added astrocyte's support, the last atom, over the whole crop
         r0, r1, c0, c1 = m["box"]
-        region = astrid.patch.patch_region(loc.field, loc.neurons == 3)
-        assert any(np.array_equal(a, (dilate(leak[0].astro.shape, 1) & region)[r0:r1, c0:c1]) for a in m["atoms"])
+        support = m["atoms"][-1]
+        assert np.array_equal(support, dilate(leak[0].astro.shape, 1)[r0:r1, c0:c1])
+        assert not ((leak[0].astro.footprint[r0:r1, c0:c1] > 0) & ~support).any()       # all of the added signal
         assert len(m["neighbours"]) == index[2]["neighbours"] and len(m["atoms"]) == index[2]["atoms"]
+
+
+def test_export_masks_the_added_astrocyte_over_the_whole_crop(tmp_path: Path) -> None:
+    """In a leakage base the peers are given the added astrocyte's mask dilated by ``ASTRO_SUPPORT_PX`` over their
+    whole crop, so that it covers all of the added signal they see, also beyond ASTRID's patch (the ROI + 16 um)."""
+    loc, dff, astro_dff = toy()
+    mov = toy_movie(loc, dff, astro_dff)
+    roi = loc.neurons == 3
+    r, c = np.argwhere(roi).mean(axis=0).round().astype(int)
+    shape = np.zeros(SHAPE, dtype=bool)
+    shape[r - 2:r + 3, c - 14:c + 15] = True                   # a band through the ROI, 14 px to each side
+    foot = ndi.gaussian_filter(shape.astype(float), 1.0) * shape
+    cases = [C.Case(f"M-003-astro-x{s:g}", label=3,
+                    astro=C.AstroInjection(shape, foot / foot.sum(), {REC: s * astro_dff[0]}, "A-01", s))
+             for s in (0.0, 1.0)]
+    fits = tmp_path / "leakage"
+    fits.mkdir()
+    for case in cases:
+        np.savez(fits / f"{case.name}.npz", astro_roi=np.full((1, mov.shape[0]), case.scale))
+    out = tmp_path / "compare"
+    C.export_cases(loc, C.read_crops(mov, C.export_boxes(loc, cases), block=64), cases, {"leakage": fits}, out)
+    with np.load(out / "M-003_masks.npz") as m:
+        r0, r1, c0, c1 = m["box"]
+        support = m["atoms"][-1]
+    assert np.array_equal(support, dilate(shape, 1)[r0:r1, c0:c1])
+    on = foot[r0:r1, c0:c1] > 0
+    region = astrid.patch.patch_region(loc.field, roi)[r0:r1, c0:c1]
+    assert on.any() and not (on & ~support).any() and (on & ~region).any()
 
 
 # --------------------------------------------------------------------------------------------- the scores

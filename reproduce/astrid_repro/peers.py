@@ -14,7 +14,7 @@ In the paper, FISSA 1.0.0 and TUnCaT (its v1.0 scripts, packaged as 1.1.1) share
   - ``<base>_movie.npy``: the raw movie cropped around the ROI, (T, h, w) float32;
   - ``<base>_masks.npz``: ``target`` (h, w) bool, the ROI; ``neighbours`` (k, h, w) bool, the neighbouring
     cells ASTRID had; ``atoms`` (m, h, w) bool, the pieces of astrocyte territory ASTRID had (in a leakage case
-    with the added astrocyte's support); ``box``, the crop (r0, r1, c0, c1) in the field;
+    also the added astrocyte's support over the whole crop); ``box``, the crop (r0, r1, c0, c1) in the field;
 - per case, ``<case>.npz``: ``footprint`` (h, w) float32 and ``amplitude`` (T,), the added signal, so that the
   case's movie is the base's movie + footprint x amplitude (float32; ``case_movie``); and its reference,
   ``truth`` (an injection: the injected ROI average) or ``astro_roi`` (a leakage case: the added astrocyte

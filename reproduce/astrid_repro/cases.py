@@ -69,8 +69,9 @@ none); ``names``, ``kinds``, ``pixels`` (column-major field indices), ``roi``, `
 injection site or a leakage target) the raw movie cropped to the bounding box of the ROI dilated by
 ``EXPORT_MARGIN_PX`` (about 30 um) within the registration border, and the masks of the target, of the
 neighbouring ROIs and candidate pieces of ASTRID's patch (undilated, cut by the crop) and of its astrocyte
-components (in a leakage case with the added astrocyte's support); per case the added footprint and amplitude,
-with the truth or the astrocyte's ROI average.
+components; in a leakage case also the added astrocyte's support, its mask dilated by ``ASTRO_SUPPORT_PX`` over
+the whole crop, so that it covers all of the added astrocyte the peers see. Per case the added footprint and
+amplitude, with the truth or the astrocyte's ROI average.
 
 **The run** of one recording (``run_tests``): its cases fitted (``fit_cases``), exported (``export_cases``) and
 scored (``score_run``) into one folder, the layout of ``astrid_repro.d1`` (its docstring) and ``d7``.
@@ -740,7 +741,7 @@ def export_cases(loc: Location, crops: Mapping[str, np.ndarray], cases: Sequence
         if c.base not in done:
             extra = []
             if c.astro is not None:
-                extra = [dilate(c.astro.shape, scaled(loc.field, ASTRO_SUPPORT_PX)) & patch_region(loc.field, roi)]
+                extra = [dilate(c.astro.shape, scaled(loc.field, ASTRO_SUPPORT_PX))]       # cut by the crop
             done[c.base] = export_base(loc, crops[c.base], out, c.base, roi, c.excluded(), extra)
         sl, nc, na = done[c.base]
         with np.load(fits[c.test] / f"{c.name}.npz") as z:
