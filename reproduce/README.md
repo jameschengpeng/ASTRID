@@ -154,7 +154,9 @@ were left out of the input of every method.
    | D4 (NAOMi) | 0.001, 0.002, 0.003, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 1 (13 values, `FISSA_NAOMi.py`), and 0.0005 | 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2, 3, 5, 10 (13 values, `TUnCaT_multi_NAOMi.py`) |
    | D5 (1p) | 0.001, 0.002, 0.003, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 1 (13 values, `FISSA_1p.py`) | 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2, 3, 5, 10 (13 values, `TUnCaT_multi_1p.py`) |
 
-   TUnCaT and CNMF also ran with the astrocyte territory as extra components on D1, D6 and D7 ("+ terr.").
+   TUnCaT and CNMF also ran with the astrocyte territory as extra components on D1, D6 and D7 ("+ terr."): the
+   pieces of territory in their crop by ASTRID's own atom rule (the up to three largest of at least 80 µm², each
+   widened by 2 µm) and, in the leakage tests, the added astrocyte's mask over the crop.
 4. **Tests and scores.**
    - **D1, D7 and D6** start from the input files that `d1.py`, `d7.py` and `d6.py` document in their docstrings,
      which give every array: per imaging location `location.npz` (its ROIs and the constants that must match

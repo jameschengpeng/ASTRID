@@ -320,6 +320,37 @@ def test_export_masks_the_added_astrocyte_over_the_whole_crop(tmp_path: Path) ->
     assert on.any() and not (on & ~support).any() and (on & ~region).any()
 
 
+def test_export_gives_the_territory_over_the_whole_crop(tmp_path: Path) -> None:
+    """The peers' atoms are ASTRID's atom rule applied over their crop: the territory in the crop, its
+    4-connected pieces, the up to three largest of at least 20 reference pixels, each dilated by one pixel within
+    the crop; territory beyond ASTRID's patch (the ROI + 16 um) is among them."""
+    loc, dff, astro_dff = toy()
+    mov = toy_movie(loc, dff, astro_dff)
+    roi = loc.neurons == 3
+    cells, atoms = C.neighbours_and_atoms(loc, roi, 3)
+    r0, r1, c0, c1 = C.crop_box(loc, roi)
+    crop = np.zeros(SHAPE, dtype=bool)
+    crop[r0:r1, c0:c1] = True
+    crop &= loc.inner
+    labels, n = ndi.label(loc.field.territory & crop, structure=[[0, 1, 0], [1, 1, 1], [0, 1, 0]])
+    sizes = np.bincount(labels.ravel())[1:]
+    keep = [i for i in np.argsort(sizes)[::-1][:3] if sizes[i] >= 20]
+    want = [dilate(labels == i + 1, 1) & crop for i in keep]
+    assert len(atoms) == len(want) >= 1 and all(np.array_equal(a, w) for a, w in zip(atoms, want, strict=True))
+    region = astrid.patch.patch_region(loc.field, roi)
+    assert any((a & ~region).any() for a in atoms)                         # beyond ASTRID's patch
+    case = C.Case("inj00-astro-x1", inject=C.injection(loc, {REC: dff}, 3, (60, 34), 1.0))
+    fits = tmp_path / "injection"
+    fits.mkdir()
+    np.savez(fits / f"{case.name}.npz", truth=np.zeros((1, mov.shape[0])))
+    out = tmp_path / "compare"
+    C.export_cases(loc, C.read_crops(mov, C.export_boxes(loc, [case]), block=64), [case], {"injection": fits}, out)
+    with np.load(out / "inj00-astro_masks.npz") as m:
+        b0, b1, d0, d1 = m["box"]
+        site = case.inject.roi
+        _, site_atoms = C.neighbours_and_atoms(loc, site, None)
+        assert np.array_equal(m["atoms"], np.array([a[b0:b1, d0:d1] for a in site_atoms]).reshape(m["atoms"].shape))
+
 # --------------------------------------------------------------------------------------------- the scores
 def test_scores_are_metrics(tmp_path: Path) -> None:
     rng = np.random.default_rng(3)

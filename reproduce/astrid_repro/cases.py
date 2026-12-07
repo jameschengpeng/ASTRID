@@ -68,10 +68,11 @@ none); ``names``, ``kinds``, ``pixels`` (column-major field indices), ``roi``, `
 **The export** (``export_cases``) writes the case format of ``astrid_repro.peers`` (its docstring): per base (an
 injection site or a leakage target) the raw movie cropped to the bounding box of the ROI dilated by
 ``EXPORT_MARGIN_PX`` (about 30 um) within the registration border, and the masks of the target, of the
-neighbouring ROIs and candidate pieces of ASTRID's patch (undilated, cut by the crop) and of its astrocyte
-components; in a leakage case also the added astrocyte's support, its mask dilated by ``ASTRO_SUPPORT_PX`` over
-the whole crop, so that it covers all of the added astrocyte the peers see. Per case the added footprint and
-amplitude, with the truth or the astrocyte's ROI average.
+neighbouring ROIs and candidate pieces of ASTRID's patch (undilated, cut by the crop) and of the astrocyte
+territory's atoms by ASTRID's rule over the whole crop (``neighbours_and_atoms``); in a leakage case also the
+added astrocyte's support, its mask dilated by ``ASTRO_SUPPORT_PX`` over the whole crop, so that it covers all of
+the added astrocyte the peers see. Per case the added footprint and amplitude, with the truth or the astrocyte's
+ROI average.
 
 **The run** of one recording (``run_tests``): its cases fitted (``fit_cases``), exported (``export_cases``) and
 scored (``score_run``) into one folder, the layout of ``astrid_repro.d1`` (its docstring) and ``d7``.
@@ -655,8 +656,10 @@ def fit_cases(loc: Location, data: PixelData, cases: Sequence[Case], params: Par
 # --------------------------------------------------------------------------------------------- the export
 def neighbours_and_atoms(loc: Location, roi: np.ndarray, exclude: int | None
                          ) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    """The neighbouring cells (ROIs and candidate pieces, whole) and the astrocyte components (their supports)
-    of ASTRID's patch around ``roi``, as (H, W) masks, in the order of ``astrid.patch.patch_components``."""
+    """The neighbouring cells (ROIs and candidate pieces, whole) of ASTRID's patch around ``roi``, in the order
+    of ``astrid.patch.patch_components``, and the astrocyte territory's atoms by ASTRID's rule over the peers'
+    crop (``crop_box``): the territory in the crop, its 4-connected pieces, the up to ``MAX_ATOMS`` largest of at
+    least ``ATOM_MIN_PX`` (scaled), each dilated by ``ASTRO_SUPPORT_PX`` within the crop; as (H, W) masks."""
     fld = loc.field
     region = patch_region(fld, roi)
     cells = []
@@ -670,9 +673,13 @@ def neighbours_and_atoms(loc: Location, roi: np.ndarray, exclude: int | None
             continue
         if (piece & region).sum() >= MATCH * piece.sum() and piece.sum() >= UNCLASSIFIED_MIN_PX:
             cells.append(piece)
-    territory, n = ndi.label(fld.territory & region, structure=FOUR)
+    r0, r1, c0, c1 = crop_box(loc, roi)
+    crop = np.zeros(fld.shape, dtype=bool)
+    crop[r0:r1, c0:c1] = True
+    crop &= loc.inner
+    territory, n = ndi.label(fld.territory & crop, structure=FOUR)
     sizes = ndi.sum(np.ones_like(territory), territory, index=np.arange(1, n + 1)) if n else np.array([])
-    atoms = [dilate(territory == i + 1, scaled(fld, ASTRO_SUPPORT_PX)) & region
+    atoms = [dilate(territory == i + 1, scaled(fld, ASTRO_SUPPORT_PX)) & crop
              for i in np.argsort(sizes)[::-1][:MAX_ATOMS] if sizes[i] >= scaled_area(fld, ATOM_MIN_PX)]
     return cells, atoms
 
@@ -710,9 +717,9 @@ def read_crops(movie: Any, boxes: Mapping[str, tuple[int, int, int, int]],
 def export_base(loc: Location, crop: np.ndarray, out: Path, base: str, roi: np.ndarray, exclude: int | None,
                 extra_atoms: Sequence[np.ndarray] = ()) -> tuple[tuple[slice, slice], int, int]:
     """Write one base's ``<base>_movie.npy`` (its movie crop, ``read_crops``) and ``<base>_masks.npz`` (the ROI,
-    the neighbouring cells and astrocyte components of ASTRID's patch without the label ``exclude``, then
-    ``extra_atoms``, all cut by the crop, and the crop's box); returns the crop's slices and the numbers of
-    neighbours and atoms."""
+    the neighbouring cells of ASTRID's patch without the label ``exclude`` and the territory's atoms over the crop
+    (``neighbours_and_atoms``), then ``extra_atoms``, all cut by the crop, and the crop's box); returns the crop's
+    slices and the numbers of neighbours and atoms."""
     r0, r1, c0, c1 = crop_box(loc, roi)
     if crop.shape[1:] != (r1 - r0, c1 - c0):
         raise ValueError(f"{base}: the crop is {crop.shape[1:]}, its box {(r1 - r0, c1 - c0)}")
