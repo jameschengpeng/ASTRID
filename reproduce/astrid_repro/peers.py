@@ -28,7 +28,12 @@ A case's base is its name without the strength (``base_of``): ``inj00-astro-x3``
   signal matched to the ROI in raw units, and ``fissa_raw_roi``, FISSA's raw ROI trace;
 - ``tuncat``: TUnCaT on the target and the neighbouring cells (alpha 1, flexible alpha, tolerance 1e-4 and at
   most 20,000 iterations; ``TUNCAT``): ``tuncat``, with ``tuncat_raw_roi`` and ``tuncat_bg`` (its raw ROI and
-  background traces); ``tuncat_astro`` (TUnCaT + terr.): the same with the atoms as further masks;
+  background traces); ``tuncat_astro`` (TUnCaT + terr.): the same with the atoms as further masks, by TUnCaT's
+  steps for the target only (``tuncat_target``). TUnCaT unmixes each mask on its own, so this is the trace its
+  run_TUnCaT gives the target, without the other masks' outside regions: TUnCaT widens a circle around each mask
+  until the pixels in it outside its neighbours' masks number half the mask's area, which can never happen when
+  a territory mask covers most of the crop (``stuck_masks``). A target whose own outside region cannot be found
+  has no TUnCaT trace: ``tuncat_astro`` is then NaN, flagged in ``tuncat_astro_info`` (``TUNCAT_INFO``);
 - ``cnmf``: CaImAn's CNMF seeded with the target and the neighbouring cells, at the settings of TUnCaT's seeded
   CNMF (``CNMF``: AR(1), no merging, OASIS, a low-rank background of one component, no patches; gSig the
   median mask radius): the target's C + YrA in the ROI's raw units (times its footprint's mean over the ROI);
@@ -77,9 +82,14 @@ CNMF: dict[str, Any] = dict(p=1, merge_thresh=1, gnb=1, method_deconvolution="oa
 DEFAULT_METHODS = ("fissa", "tuncat")
 METHODS = (*DEFAULT_METHODS, "cnmf")
 RESULT_KEYS = {"fissa": ("fissa", "fissa_raw_roi"),                 # what ``run_case`` saves per method
-               "tuncat": ("tuncat", "tuncat_raw_roi", "tuncat_bg", "tuncat_astro"),
+               "tuncat": ("tuncat", "tuncat_raw_roi", "tuncat_bg", "tuncat_astro", "tuncat_astro_info"),
                "cnmf": ("cnmf", "cnmf_info", "cnmf_astro", "cnmf_astro_info")}
 TUNCAT_CPUS = 3                     # the pool TUnCaT's NMF sizes itself to (runners share the CPU)
+NUMBA_LIMIT = 7e7       # run_TUnCaT: numba's traces when the masks' pixels x frames are fewer, else numpy's
+# ``tuncat_target``'s info: the masks, the target's neighbours (itself included), the pixels of its outside region,
+# TUnCaT's final alpha, its NMF iterations, numba's path (1) or numpy's (0), the target stuck (1), other masks stuck
+TUNCAT_INFO = ("masks", "target_neighbours", "outside_px", "alpha_final", "n_iter", "numba", "target_stuck",
+               "others_stuck")
 
 
 def base_of(case: str) -> str:
@@ -171,6 +181,100 @@ def cnmf_target(movie: np.ndarray, seeds: np.ndarray, cnmf_mod: Any = None,
     return scale * trace[j], np.array([len(seeds), A.shape[1], j, jaccard(A[:, j], target), scale])
 
 
+def stuck_masks(masks: np.ndarray, neighbours: list[np.ndarray], area: np.ndarray) -> list[int]:
+    """The masks whose outside region TUnCaT's trace step searches for without end: the step widens a circle
+    around mask i until the pixels in it outside the masks of i's neighbours (``neighbours``, TUnCaT's
+    find_neighbors, i first) number at least half i's area, and the circle can at most take the whole crop."""
+    return [i for i, nb in enumerate(neighbours) if (~masks[nb].any(0)).sum() < area[i] / 2]
+
+
+def tuncat_target(movie: np.ndarray, masks: np.ndarray, list_alpha: Any = (1,), Qclip: float = 0,
+                  th_pertmin: float = 1, epsilon: float = 0, th_residual: float = 0, nbin: int = 1,
+                  bin_option: str = "downsample", multi_alpha: bool = True, flexible_alpha: bool = True,
+                  tol: float = 1e-4, max_iter: int = 20000, tuncat_mods: Any = None
+                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """TUnCaT's run_TUnCaT for the first mask only: the first mask's and its neighbours' traces and background
+    traces, its outside trace, and TUnCaT's unmixing of them (nmfunmix1), with TUnCaT's own functions and the
+    arithmetic run_TUnCaT chooses (numba's kernels below ``NUMBA_LIMIT``, numpy's as in its shared-memory path
+    above). TUnCaT unmixes each mask on its own from these inputs, so the result is run_TUnCaT's ``out[0][:, 0]``
+    (bit for bit from the same random state: the NMF's nndsvdar start draws from numpy's global generator); the
+    other masks' outside regions, which run_TUnCaT also searches for and which can have no end
+    (``stuck_masks``), are not computed.
+
+    Returns the unmixed trace, the raw trace and the background trace (run_TUnCaT's ``out[2][:, 0]`` and
+    ``out[3][:, 0]``) and the info (``TUNCAT_INFO``). When the first mask's own outside region cannot be found,
+    TUnCaT has no trace for it: the unmixed trace is NaN and the info says so (``target_stuck``).
+    ``tuncat_mods``: (the numba trace module, the shared-memory one, nmfunmix1), for tests."""
+    if tuncat_mods is None:
+        from tuncat import traces_from_masks_mp_shm_neighbors as tshm  # type: ignore[import-not-found]
+        from tuncat import traces_from_masks_numba_neighbors as tnb
+        from tuncat.nmfunmix1_pertmin_res_MSE_novideo import nmfunmix1  # type: ignore[import-not-found]
+    else:
+        tnb, tshm, nmfunmix1 = tuncat_mods
+    video = np.array(movie)                                        # run_TUnCaT's copy of an array video
+    T, Lx, Ly = video.shape
+    masks = np.asarray(masks, dtype=bool)
+    if masks.shape[1:] != (Lx, Ly):
+        raise ValueError(f"masks {masks.shape[1:]} and movie {(Lx, Ly)} differ in size")
+    n = masks.shape[0]
+    numba = bool(masks.sum() * T < NUMBA_LIMIT)
+    neighbours, comx, comy, area, r_bg = (tnb if numba else tshm).find_neighbors(masks)
+    nb = neighbours[0]
+    xx, yy = np.meshgrid(np.arange(Ly), np.arange(Lx))
+    xx, yy = xx.astype("uint16"), yy.astype("uint16")
+    flat = video.reshape((T, Lx * Ly))
+    if numba:                                      # traces_bgtraces_from_masks_numba_neighbors, for nb only
+        if flat.dtype == np.uint16:
+            mean, median = tnb.fast_mean_u2, tnb.fast_median_u2
+        else:
+            mean, median = tnb.fast_mean_f4, tnb.fast_median_f4
+            flat = flat if flat.dtype == np.float32 else flat.astype("float32")
+        traces, bgtraces, outtraces = (np.zeros((T, n), dtype="float32") for _ in range(3))
+    else:                                          # mean_median_out_trace of the shared-memory path
+        dt = (flat[:1, :1].mean(1)).dtype
+        traces, bgtraces, outtraces = (np.zeros((T, n), dtype=dt) for _ in range(3))
+    for j in nb:
+        r_bg_0 = max(r_bg, np.sqrt(area[j] / np.pi) * 2.5)
+        circle = (yy - comx[j]) ** 2 + (xx - comy[j]) ** 2 < r_bg_0 ** 2
+        if numba:
+            median(flat[:, circle.ravel()], bgtraces[:, j])
+            mean(flat[:, masks[j].ravel()], traces[:, j])
+        else:
+            bgtraces[:, j] = np.median(flat[:, circle.ravel()], 1)
+            traces[:, j] = flat[:, masks[j].ravel()].mean(1)
+    stuck = stuck_masks(masks, neighbours, area)
+    info = dict.fromkeys(TUNCAT_INFO, np.nan) | {
+        "masks": n, "target_neighbours": len(nb), "numba": float(numba), "target_stuck": float(0 in stuck),
+        "others_stuck": len([i for i in stuck if i != 0])}
+    if 0 in stuck:                                 # no outside region for the target: TUnCaT has no trace
+        return (np.full(T, np.nan), traces[:, 0].copy(), bgtraces[:, 0].copy(),
+                np.array([info[k] for k in TUNCAT_INFO], dtype=float))
+    fgmask = masks[nb].sum(0) > 0                  # the target's outside region, grown as TUnCaT grows it
+    r_bg_large = r_bg * 0.8
+    circle = (yy - comx[0]) ** 2 + (xx - comy[0]) ** 2 < r_bg_large ** 2
+    bgmask = np.logical_and(circle, np.logical_not(fgmask))
+    while bgmask.sum() < area[0] / 2:
+        r_bg_large = r_bg_large + 1
+        circle = (yy - comx[0]) ** 2 + (xx - comy[0]) ** 2 < r_bg_large ** 2
+        bgmask = np.logical_and(circle, np.logical_not(fgmask))
+    if numba:
+        mean(flat[:, bgmask.ravel()], outtraces[:, 0])
+    else:
+        outtraces[:, 0] = flat[:, bgmask.ravel()].mean(1)
+    traces_clip = traces - bgtraces                # use_nmfunmix
+    outtrace_clip = outtraces - bgtraces
+    if Qclip > 0:
+        np.clip(traces_clip, np.quantile(traces_clip, Qclip, axis=0), None, out=traces_clip)
+        np.clip(outtrace_clip, np.quantile(outtrace_clip, Qclip, axis=0), None, out=outtrace_clip)
+    alphas = sorted(list_alpha) if isinstance(list_alpha, (list, tuple)) else [list_alpha]
+    for la in ([[a] for a in alphas] if multi_alpha else [alphas]):    # run_TUnCaT keeps the last alpha's
+        out = nmfunmix1(0, traces_clip[:, nb], outtrace_clip[:, 0], la, th_pertmin, epsilon, th_residual, nbin,
+                        bin_option, flexible_alpha, tol, max_iter)
+    info |= {"outside_px": int(bgmask.sum()), "alpha_final": float(out[5]), "n_iter": float(out[8])}
+    return (np.asarray(out[0])[:, 0].copy(), traces[:, 0].copy(), bgtraces[:, 0].copy(),
+            np.array([info[k] for k in TUNCAT_INFO], dtype=float))
+
+
 def run_case(cases: Path, case: str, methods: tuple[str, ...] = DEFAULT_METHODS, results: Path | None = None,
              tuncat_tol: float = TUNCAT["tol"], cnmf: dict[str, Any] | None = None) -> dict[str, np.ndarray]:
     """Run ``methods`` on one case and save (merge) its results npz in ``results`` (default
@@ -198,10 +302,11 @@ def run_case(cases: Path, case: str, methods: tuple[str, ...] = DEFAULT_METHODS,
             out_t = run_TUnCaT(case, movie, masks, tmp, **kw)
             res["tuncat"], res["tuncat_raw_roi"], res["tuncat_bg"] = (out_t[0][:, 0], out_t[2][:, 0],
                                                                       out_t[3][:, 0])
-            masks = np.concatenate([masks, m["atoms"].astype(bool)])
-            out_t = run_TUnCaT(case + "_astro", movie, masks, tmp, **kw)
-            res["tuncat_astro"] = out_t[0][:, 0]
-        timing.append(f"tuncat x2 (tol {tuncat_tol:g}) {time.time() - t1:.0f} s; {masks.shape[0]} masks")
+        masks = np.concatenate([masks, m["atoms"].astype(bool)])
+        res["tuncat_astro"], _, _, res["tuncat_astro_info"] = tuncat_target(movie, masks, **kw)
+        info = dict(zip(TUNCAT_INFO, res["tuncat_astro_info"], strict=True))
+        note = "; the target's outside region cannot be found: no TUnCaT + terr. trace" if info["target_stuck"] else ""
+        timing.append(f"tuncat x2 (tol {tuncat_tol:g}) {time.time() - t1:.0f} s; {masks.shape[0]} masks{note}")
     if "cnmf" in methods:
         t1 = time.time()
         kw = {} if cnmf is None else {"params": cnmf}          # CNMF's settings, when not ``CNMF``'s

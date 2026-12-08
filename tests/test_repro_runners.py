@@ -41,21 +41,106 @@ def run_TUnCaT(name, movie, masks, tmp, **kw):
 """
 
 
+# Stand-ins for TUnCaT's trace modules and its per-mask unmixing (``peers.tuncat_target``'s imports):
+# find_neighbors as TUnCaT documents it (centres closer than 2.5 sqrt(mean area / pi) are neighbours, the mask
+# first), the per-frame mean and median kernels, and an nmfunmix1 that records its inputs and returns them
+FAKE_TUNCAT_TRACES = """
+import numpy as np
+
+def find_neighbors(masks):
+    n = masks.shape[0]
+    area = masks.reshape(n, -1).sum(1).astype(float)
+    com = np.array([np.argwhere(m).mean(0) for m in masks])
+    r_bg = np.sqrt(area.mean() / np.pi) * 2.5
+    nbs = []
+    for i in range(n):
+        r = np.hypot(*(com[i] - com).T)
+        nbs.append(np.concatenate([[i], np.nonzero((r > 0) & (r < r_bg))[0]]))
+    return nbs, com[:, 0], com[:, 1], area, r_bg
+
+def fast_mean_f4(video, out):
+    out[:] = video.mean(1)
+
+def fast_median_f4(video, out):
+    out[:] = np.median(video, 1)
+
+fast_mean_u2, fast_median_u2 = fast_mean_f4, fast_median_f4
+"""
+FAKE_NMFUNMIX1 = """
+import numpy as np
+
+CALLS = []
+
+def nmfunmix1(i, trace, outtrace, list_alpha, *rest):
+    CALLS.append((i, trace.copy(), outtrace.copy(), list(list_alpha), rest))
+    out = np.concatenate([trace, outtrace[:, None]], 1).astype(np.float64) * list_alpha[0]
+    return out, None, outtrace, None, np.array([]), list_alpha[0] / 2, None, None, 7
+"""
+TUNCAT_MODULES = ("tuncat", "tuncat.run_TUnCaT", "tuncat.traces_from_masks_numba_neighbors",
+                  "tuncat.traces_from_masks_mp_shm_neighbors", "tuncat.nmfunmix1_pertmin_res_MSE_novideo")
+
+
 def fake_tools(tmp: Path) -> Path:
     """Stand-in fissa and tuncat packages: FISSA returns twice the ROI mean, TUnCaT the ROI means, its
-    background the ROI mean plus the number of masks plus the tolerance."""
+    background the ROI mean plus the number of masks plus the tolerance; TUnCaT's trace modules and per-mask
+    unmixing as ``FAKE_TUNCAT_TRACES`` and ``FAKE_NMFUNMIX1``."""
     d = tmp / "fake_tools"
     (d / "tuncat").mkdir(parents=True)
     (d / "fissa.py").write_text(textwrap.dedent(FAKE_FISSA))
     (d / "tuncat" / "__init__.py").write_text("")
     (d / "tuncat" / "run_TUnCaT.py").write_text(textwrap.dedent(FAKE_TUNCAT))
+    for name in ("traces_from_masks_numba_neighbors", "traces_from_masks_mp_shm_neighbors"):
+        (d / "tuncat" / f"{name}.py").write_text(FAKE_TUNCAT_TRACES)
+    (d / "tuncat" / "nmfunmix1_pertmin_res_MSE_novideo.py").write_text(FAKE_NMFUNMIX1)
     return d
 
 
 def use_fake_tools(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(fake_tools(tmp)))
-    for mod in ("fissa", "tuncat", "tuncat.run_TUnCaT"):
+    for mod in ("fissa", *TUNCAT_MODULES):
         monkeypatch.delitem(sys.modules, mod, raising=False)
+
+
+def fake_tuncat_mods() -> tuple[ModuleType, ModuleType, Any]:
+    """(trace module, trace module, nmfunmix1) for ``peers.tuncat_target``, with the calls list on the last."""
+    traces, unmix = ModuleType("fake_traces"), ModuleType("fake_unmix")
+    exec(FAKE_TUNCAT_TRACES, traces.__dict__)
+    exec(FAKE_NMFUNMIX1, unmix.__dict__)
+    unmix.nmfunmix1.calls = unmix.CALLS                              # type: ignore[attr-defined]
+    return traces, traces, unmix.nmfunmix1
+
+
+def all_mask_inputs(movie: np.ndarray, masks: np.ndarray, mods: Any, grow_limit: int = 500
+                    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """What TUnCaT's run_TUnCaT hands its unmixing for the first mask, computed as it computes them: the traces,
+    background traces and outside traces of EVERY mask, then the first mask's columns. A mask's outside search
+    that has not ended after ``grow_limit`` widenings raises (TUnCaT's would go on for ever)."""
+    T, Lx, Ly = movie.shape
+    nbs, comx, comy, area, r_bg = mods.find_neighbors(masks)
+    xx, yy = np.meshgrid(np.arange(Ly), np.arange(Lx))
+    flat = movie.reshape(T, -1)
+    traces, bg, out = (np.zeros((T, len(masks)), dtype=np.float32) for _ in range(3))
+    for nn in range(len(masks)):
+        r0 = max(r_bg, np.sqrt(area[nn] / np.pi) * 2.5)
+        circle = (yy - comx[nn]) ** 2 + (xx - comy[nn]) ** 2 < r0 ** 2
+        mods.fast_median_f4(flat[:, circle.ravel()], bg[:, nn])
+        mods.fast_mean_f4(flat[:, masks[nn].ravel()], traces[:, nn])
+        fg = masks[nbs[nn]].sum(0) > 0
+        r = r_bg * 0.8
+        for _ in range(grow_limit):
+            bgmask = ((yy - comx[nn]) ** 2 + (xx - comy[nn]) ** 2 < r ** 2) & ~fg
+            if bgmask.sum() >= area[nn] / 2:
+                break
+            r += 1
+        else:
+            raise RuntimeError(f"mask {nn}: outside search not ended")
+        mods.fast_mean_f4(flat[:, bgmask.ravel()], out[:, nn])
+    return (traces - bg)[:, nbs[0]], (out - bg)[:, 0], traces[:, 0], bg[:, 0]
+
+
+def disk(shape: tuple[int, int], centre: tuple[float, float], r: float) -> np.ndarray:
+    yy, xx = np.mgrid[:shape[0], :shape[1]]
+    return (yy - centre[0]) ** 2 + (xx - centre[1]) ** 2 <= r * r
 
 
 def fake_cases(folder: Path, cases: list[str], T: int = 50) -> None:
@@ -100,6 +185,67 @@ def test_case_movie_adds_the_signal(tmp_path: Path) -> None:
     assert set(masks) == {"target", "neighbours", "atoms", "box"}
 
 
+def test_tuncat_target_gives_run_tuncats_inputs_for_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """tuncat_target hands TUnCaT's unmixing (nmfunmix1, mask 0) exactly what run_TUnCaT hands it, computed from
+    the target's and its neighbours' columns only, in both trace paths (numba below NUMBA_LIMIT, numpy above);
+    its trace is nmfunmix1's first column, and the final alpha and iterations are kept."""
+    rng = np.random.default_rng(3)
+    shape = (36, 40)
+    masks = np.stack([disk(shape, (18, 20), 3), disk(shape, (10, 12), 3), disk(shape, (26, 29), 3),
+                      disk(shape, (2, 37), 2), disk(shape, (16, 23), 8)])
+    movie = rng.normal(100, 10, (300, *shape)).astype(np.float32)
+    for limit, numba in ((peers.NUMBA_LIMIT, 1.0), (0, 0.0)):
+        monkeypatch.setattr(peers, "NUMBA_LIMIT", limit)
+        mods = fake_tuncat_mods()
+        trace, raw, bg, info = peers.tuncat_target(movie, masks, list_alpha=[1], tuncat_mods=mods)
+        ref = all_mask_inputs(movie, masks, mods[0])
+        (i, trace_in, out_in, la, rest), = mods[2].calls
+        assert i == 0 and la == [1]
+        assert rest == (1, 0, 0, 1, "downsample", True, 1e-4, 20000)  # run_TUnCaT's defaults
+        nbs = mods[0].find_neighbors(masks)[0][0]
+        assert trace_in.shape == (300, len(nbs)) and len(nbs) < len(masks)    # far masks are no neighbours
+        np.testing.assert_array_equal(trace_in, ref[0])
+        np.testing.assert_array_equal(out_in, ref[1])
+        np.testing.assert_array_equal(raw, ref[2])
+        np.testing.assert_array_equal(bg, ref[3])
+        np.testing.assert_array_equal(trace, trace_in[:, 0])
+        got = dict(zip(peers.TUNCAT_INFO, info, strict=True))
+        assert got | {"outside_px": 0} == {"masks": 5, "target_neighbours": len(nbs), "outside_px": 0,
+                                           "alpha_final": 0.5, "n_iter": 7, "numba": numba,
+                                           "target_stuck": 0, "others_stuck": 0}
+        assert got["outside_px"] >= masks[0].sum() / 2
+
+
+def test_tuncat_target_with_stuck_masks() -> None:
+    """An atom over most of the crop leaves too few pixels for its own outside region, so run_TUnCaT's search
+    never ends (here: not within 500 widenings); tuncat_target still gives the target's trace and counts the
+    stuck mask. When the target's own outside region cannot exist, the trace is NaN, flagged, and nothing is
+    unmixed."""
+    rng = np.random.default_rng(4)
+    shape = (30, 30)
+    target = disk(shape, (15, 15), 3)
+    atom = np.zeros(shape, dtype=bool)
+    atom[:, 4:] = True                                   # most of the crop, the target's columns included
+    masks = np.stack([target, atom])
+    movie = rng.normal(100, 10, (200, *shape)).astype(np.float32)
+    mods = fake_tuncat_mods()
+    nbs, _, _, area, _ = mods[0].find_neighbors(masks)
+    assert peers.stuck_masks(masks, nbs, area) == [1]
+    with pytest.raises(RuntimeError, match="mask 1"):
+        all_mask_inputs(movie, masks, mods[0])
+    trace, raw, bg, info = peers.tuncat_target(movie, masks, list_alpha=[1], tuncat_mods=mods)
+    got = dict(zip(peers.TUNCAT_INFO, info, strict=True))
+    assert np.isfinite(trace).all() and got["target_stuck"] == 0 and got["others_stuck"] == 1
+    assert len(mods[2].calls) == 1
+    whole = np.stack([target, ~target | disk(shape, (15, 15), 1)])     # the atom covers all but the target
+    mods = fake_tuncat_mods()
+    trace, raw, bg, info = peers.tuncat_target(movie, whole, list_alpha=[1], tuncat_mods=mods)
+    got = dict(zip(peers.TUNCAT_INFO, info, strict=True))
+    assert np.isnan(trace).all() and got["target_stuck"] == 1 and not mods[2].calls
+    np.testing.assert_array_equal(raw, movie[:, target].mean(1))
+    assert np.isnan([got["outside_px"], got["alpha_final"], got["n_iter"]]).all()
+
+
 def test_run_case_saves_merges_and_replaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Each method's arrays saved; TUnCaT gets the target, the neighbours, then the atoms; a rerun of one
     method merges into the results file; an unreadable file is replaced."""
@@ -114,6 +260,10 @@ def test_run_case_saves_merges_and_replaces(tmp_path: Path, monkeypatch: pytest.
     np.testing.assert_allclose(saved["tuncat"], saved["tuncat_raw_roi"])
     np.testing.assert_allclose(saved["tuncat_bg"], saved["tuncat_raw_roi"] + 3 + 1e-4)   # 3 masks, tol 1e-4
     np.testing.assert_allclose(saved["tuncat_astro"], res["tuncat_astro"])
+    # TUnCaT + terr. by the target-only steps: the case's atom covers the whole crop, so the target has no outside
+    # region with it and TUnCaT no trace (NaN, flagged)
+    info = dict(zip(peers.TUNCAT_INFO, saved["tuncat_astro_info"], strict=True))
+    assert info["masks"] == 4 and info["target_stuck"] == 1 and np.isnan(saved["tuncat_astro"]).all()
     only = peers.run_case(cases, "inj00-control-x1", ("fissa",), tuncat_tol=1e-3)
     assert set(only) == {"fissa", "fissa_raw_roi"}
     with np.load(cases / "results" / "inj00-control-x1.npz") as z:
