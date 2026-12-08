@@ -65,7 +65,9 @@ jobs:
           Start-Sleep -Seconds 10
           $w = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -like '*astrid.gui*' }
           if (-not $w) { Get-Content "$env:ASTRID_APP_HOME\logs\window-start.log" -ErrorAction SilentlyContinue; exit 1 }
-          $w | ForEach-Object { "running: $($_.CommandLine)"; Stop-Process -Id $_.ProcessId -Force }
+          $w | ForEach-Object { "running: $($_.CommandLine)" }
+          # stopping uv's launcher process also ends the window's own process, which is then gone
+          $w | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
