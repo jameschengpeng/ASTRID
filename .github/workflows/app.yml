@@ -1,6 +1,7 @@
 # The app's launchers on fresh GitHub machines: a first start from nothing (no Python on the PATH, an empty app
-# folder whose name has a space), the self-test and the window's smoke test, then a later start, which must open
-# the window directly (no uv, no download). And the package's tests on each system, with the app's pinned versions.
+# folder whose name has a space), the self-test and the window's smoke test; a later start, which must open the
+# window directly (no uv, no download); and a normal start, whose window must outlive the launcher. And the
+# package's tests on each system, with the app's pinned versions.
 name: app
 
 on:
@@ -10,6 +11,10 @@ on:
   pull_request:
     paths: ["app/**", "src/astrid/**", "pyproject.toml", ".github/workflows/app.yml"]
 
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     strategy:
@@ -17,30 +22,50 @@ jobs:
       matrix:
         os: [windows-2025, windows-11-arm]        # Windows on ARM runs the x64 build under emulation
     runs-on: ${{ matrix.os }}
-    env:
-      ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
     steps:
       - uses: actions/checkout@v7
       - name: First start (installs everything), self-test, the window's smoke test
         shell: cmd
         env:
+          ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
           ASTRID_LAUNCH: smoke
         run: |
           set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
           where python >nul 2>nul && (echo Python is still on the PATH & exit /b 1)
           call "app\Start ASTRID (Windows).bat"
-      - name: Later start (opens the window directly)
-        shell: pwsh
+      - name: Later start (no setup)
+        shell: cmd
         env:
+          ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
           ASTRID_LAUNCH: none
         run: |
-          $t = Measure-Command { cmd /c "app\Start ASTRID (Windows).bat" }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          call "app\Start ASTRID (Windows).bat"
+      - name: The later start set nothing up
+        shell: pwsh
+        env:
+          ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
+        run: |
           $log = Get-ChildItem "$env:ASTRID_APP_HOME\logs\setup-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
-          Get-Content $log
+          Get-Content -LiteralPath $log.FullName
           if (-not (Select-String -LiteralPath $log.FullName -Pattern 'ASTRID is set up' -Quiet)) { exit 1 }
           if (Select-String -LiteralPath $log.FullName -Pattern 'Step 1 of 4' -Quiet) { exit 1 }
-          "The later start took {0:N1} s" -f $t.TotalSeconds
+      - name: A normal start opens the window
+        shell: cmd
+        env:
+          ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
+        run: |
+          set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          call "app\Start ASTRID (Windows).bat"
+      - name: The window outlives the launcher
+        shell: pwsh
+        env:
+          ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
+        run: |
+          Start-Sleep -Seconds 10
+          $w = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -like '*astrid.gui*' }
+          if (-not $w) { Get-Content "$env:ASTRID_APP_HOME\logs\window-start.log" -ErrorAction SilentlyContinue; exit 1 }
+          $w | ForEach-Object { "running: $($_.CommandLine)"; Stop-Process -Id $_.ProcessId -Force }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -51,33 +76,36 @@ jobs:
 
   mac:
     runs-on: macos-15                              # Apple Silicon
-    env:
-      ASTRID_APP_HOME: ${{ runner.temp }}/astrid home
     steps:
       - uses: actions/checkout@v7
       - name: First start (installs everything), self-test, the window's smoke test
         env:
+          ASTRID_APP_HOME: ${{ runner.temp }}/astrid home
           ASTRID_LAUNCH: smoke
         run: |
+          sw_vers; uname -m
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           test -x "app/Start ASTRID (Mac).command" && test -x app/support/launch.sh
           "app/Start ASTRID (Mac).command"
-      - name: Later start (opens the window directly)
+      - name: Later start (no setup)
         env:
+          ASTRID_APP_HOME: ${{ runner.temp }}/astrid home
           ASTRID_LAUNCH: none
         run: |
-          start=$(date +%s)
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           "app/Start ASTRID (Mac).command"
           log="$(ls -t "$ASTRID_APP_HOME"/logs/setup-*.log | head -n 1)"
           cat "$log"
           grep -q "ASTRID is set up" "$log"
-          ! grep -q "Step 1 of 4" "$log"
-          echo "The later start took $(( $(date +%s) - start )) s"
-      - name: The window opens in a process of its own, which outlives the launcher
+          if grep -q "Step 1 of 4" "$log"; then echo "the later start set ASTRID up again"; exit 1; fi
+      - name: A normal start opens the window, which outlives the launcher
+        env:
+          ASTRID_APP_HOME: ${{ runner.temp }}/astrid home
         run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           "app/Start ASTRID (Mac).command"
-          sleep 15
-          pgrep -fl "astrid.gui" || { cat "$ASTRID_APP_HOME"/logs/window.log; exit 1; }
+          sleep 10
+          if ! pgrep -fl "astrid.gui"; then cat "$ASTRID_APP_HOME"/logs/window-start.log; exit 1; fi
           pkill -f "astrid.gui"
       - uses: actions/upload-artifact@v7
         if: always()
