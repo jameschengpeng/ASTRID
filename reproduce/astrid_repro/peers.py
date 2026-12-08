@@ -40,8 +40,9 @@ A case's base is its name without the strength (``base_of``): ``inj00-astro-x3``
   ``cnmf_astro`` (CNMF + terr.): seeded with the atoms too; ``cnmf_info`` and ``cnmf_astro_info``: the seeds,
   the components kept, the target's component (-1 if CaImAn removed it, the trace then zero; -2 if fewer pixels
   than background components lie outside every seed, too few for CaImAn to estimate its background from: no
-  fit, a NaN trace), its match and the scale. CaImAn only removes components and keeps the seeds' order, so the target's component is
-  found by the order-preserving assignment of kept components to seeds with the largest summed Jaccard index
+  fit, a NaN trace), its match and the scale. CaImAn only removes components and keeps the seeds' order, so
+  the target's component is found by the order-preserving assignment of kept components to seeds with the
+  largest summed Jaccard index
   (``seeds_of``; a footprint above 0.2 of its peak against a seed mask, ``jaccard``). ``--cnmf-p`` and
   ``--cnmf-gnb`` set the AR order and the number of background components instead (the paper's in-sample
   sensitivity check of CNMF's settings on D1; unset, the fit is the published setting's, p 1 and gnb 1). The
