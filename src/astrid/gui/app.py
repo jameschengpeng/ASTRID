@@ -53,6 +53,7 @@ HELP_URL = "https://github.com/jameschengpeng/ASTRID#readme"
 OTHER = INDICATORS[-1][0]
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW: the run's process opens no console on Windows
 log = logging.getLogger("astrid.gui")
+NOTE_W = 430                               # the gray notes wrap at this width (pixels), so narrow screens show them
 
 
 # --------------------------------------------------------------------------------------------- small helpers
@@ -126,7 +127,9 @@ class App:
         self.on_run_end: list[Any] = []
         self._setting_taus = False
         root.title(f"ASTRID {astrid.__version__}")
-        root.minsize(980, 640)
+        w, h = min(1320, root.winfo_screenwidth() - 60), min(860, root.winfo_screenheight() - 80)
+        root.geometry(f"{w}x{h}")                          # as large as the screen allows, up to this
+        root.minsize(min(900, w), min(600, h))
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._menu()
         self.tabs = ttk.Notebook(root)
@@ -206,11 +209,11 @@ class App:
         ttk.Button(buttons, text="Add...", command=self.add_movies).pack(fill="x")
         ttk.Button(buttons, text="Remove", command=self.remove_movie).pack(fill="x", pady=(2, 0))
         ttk.Label(f, text="TIFF, HDF5 or NPY, raw fluorescence. Several recordings of one field are each fitted "
-                  "on their own.", foreground="gray").grid(row=1, column=1, columnspan=2, sticky="w")
+                  "on their own.", foreground="gray", wraplength=NOTE_W).grid(row=1, column=1, columnspan=2, sticky="w")
         self.v["rois"] = tk.StringVar()
         self._file_row(f, 2, "ROI masks", self.v["rois"], self.choose_rois)
         ttk.Label(f, text="A Fiji ROI set (.zip), a label or binary image (.tif), or .npy, .npz, .mat.",
-                  foreground="gray").grid(row=3, column=1, columnspan=2, sticky="w")
+                  foreground="gray", wraplength=NOTE_W).grid(row=3, column=1, columnspan=2, sticky="w")
         ttk.Label(f, text="Astrocyte territory").grid(row=4, column=0, sticky="w", pady=(6, 2))
         self.v["territory"] = tk.StringVar(value="none")
         row = ttk.Frame(f)
@@ -234,7 +237,7 @@ class App:
         ttk.Checkbutton(self.s2p_frame, text="All ROIs, not only those Suite2p marks as cells",
                         variable=self.v["all_rois"]).grid(row=1, column=1, columnspan=2, sticky="w")
         ttk.Label(self.s2p_frame, text="Uses Suite2p's registered movie (data.bin) and frame rate.",
-                  foreground="gray").grid(row=2, column=1, columnspan=2, sticky="w")
+                  foreground="gray", wraplength=NOTE_W).grid(row=2, column=1, columnspan=2, sticky="w")
 
         self.cai_frame = ttk.Frame(data)
         self.cai_frame.columnconfigure(1, weight=1)
@@ -244,7 +247,7 @@ class App:
         self.v["caiman_movie"] = tk.StringVar()
         self._file_row(self.cai_frame, 1, "Movie (optional)", self.v["caiman_movie"], self.choose_caiman_movie)
         ttk.Label(self.cai_frame, text="Without a movie, the motion-corrected memmap the run saved.",
-                  foreground="gray").grid(row=2, column=1, columnspan=2, sticky="w")
+                  foreground="gray", wraplength=NOTE_W).grid(row=2, column=1, columnspan=2, sticky="w")
 
         # 2. recording
         rec = ttk.LabelFrame(left, text=" 2. Recording ", padding=6)
@@ -269,7 +272,7 @@ class App:
         ttk.Label(taus, text="s (time constants)").pack(side="left")
         for k in ("tau_r", "tau_d"):
             self.v[k].trace_add("write", lambda *_: self._taus_typed())
-        ttk.Label(rec, text=INDICATOR_NOTE, foreground="gray", wraplength=520).grid(row=3, column=1, sticky="w")
+        ttk.Label(rec, text=INDICATOR_NOTE, foreground="gray", wraplength=NOTE_W).grid(row=3, column=1, sticky="w")
 
         # 3. results
         res = ttk.LabelFrame(left, text=" 3. Results ", padding=6)
@@ -1069,8 +1072,8 @@ class Viewer:
         if limits is not None:
             ax.set_xlim(limits[0])
             ax.set_ylim(limits[1])
-        ax.set_title("Click an ROI to show its traces (yellow: ROIs; red: the one shown"
-                     + ("; green: astrocyte territory)" if d["territory"] is not None else ")"), fontsize=9)
+        ax.set_title("Click an ROI to show its traces\nyellow: ROIs, red: the one shown"
+                     + (", green: astrocyte territory" if d["territory"] is not None else ""), fontsize=9)
         ax.set_axis_off()
         tr = self.ax_tr
         tr.clear()
