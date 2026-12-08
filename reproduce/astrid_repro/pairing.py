@@ -16,14 +16,14 @@ The cases of a base (an injection site, a leakage target, a D6 ROI) share its ma
 **The rule.** Such cases are left out of that method's scores and of its comparisons with ASTRID, whose scores for
 those comparisons are taken over the same cases, before each unit's median over its cases (``stats``: the column's
 ``paired``); a unit with none of that method's cases left drops out of its comparisons. Every other method and
-comparison keeps every case. These cases are neither D7's failures (scored as the raw ROI average) nor D6's (leakage
-1 and r 0). On D6 a case is left out if the method could not process it on either movie.
+comparison keeps every case. These cases are not D6's failures (leakage 1 and r 0). On D6 a case is left out if
+the method could not process it on either movie.
 
 ``collect`` reads the flags from the peers' results into one table (``COLUMNS``), the input of the statistics'
-``--flags`` (``stats d1``, ``d7``, ``d6`` and ``nesting``); without it every case is kept:
-    python -m astrid_repro.pairing --d1 <root> --d7 <root> --d6 <root> --out flags.csv
-D1's and D7's roots hold ``astrid_repro.d1``'s and ``d7``'s run folders with the peers' results in
-``compare/results/``; D6's, ``astrid_repro.d6``'s with them in ``M/peers/`` and ``R/peers/``.
+``--flags`` (``stats d1``, ``d6`` and ``nesting``); without it every case is kept:
+    python -m astrid_repro.pairing --d1 <root> --d6 <root> --out flags.csv
+D1's root holds ``astrid_repro.d1``'s run folders with the peers' results in ``compare/results/``; D6's,
+``astrid_repro.d6``'s with them in ``M/peers/`` and ``R/peers/``.
 """
 
 from __future__ import annotations
@@ -80,19 +80,14 @@ def rows_of(flags: dict[tuple[str, str], list[bool]], dataset: str, movie: str, 
     return rows
 
 
-def collect(d1: Path | None = None, d7: Path | None = None, d6: Path | None = None) -> pd.DataFrame:
-    """Every flagged base of the given roots (module docstring): D1's and D6's location and recording from each
-    run's ``run.json``, D7's from the run folder's name ``<location>_<k>`` (recording ``<location>/<k>``, as
-    ``stats.d7_tables`` names it)."""
+def collect(d1: Path | None = None, d6: Path | None = None) -> pd.DataFrame:
+    """Every flagged base of the given roots (module docstring): the location and recording from each run's
+    ``run.json``."""
     rows: list[dict[str, object]] = []
     if d1 is not None:
         for res in sorted(d1.glob("*/compare/results")):
             info = json.loads((res.parent.parent / "run.json").read_text(encoding="utf-8"))
             rows += rows_of(case_flags(res), "D1", "", info["location"], str(info["recording"]), res)
-    if d7 is not None:
-        for res in sorted(d7.glob("*/compare/results")):
-            location, k = res.parent.parent.name.rsplit("_", 1)
-            rows += rows_of(case_flags(res), "D7", "", location, f"{location}/{k}", res)
     if d6 is not None:
         for res in sorted(d6.glob("*/*/peers")):
             info = json.loads((res.parent.parent / "run.json").read_text(encoding="utf-8"))
@@ -130,13 +125,12 @@ def mask(t: pd.DataFrame, left_out: set[tuple[str, str, str]], base_col: str | N
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--d1", type=Path, help="D1's root (astrid_repro.d1's run folders)")
-    ap.add_argument("--d7", type=Path, help="D7's root (astrid_repro.d7's run folders)")
     ap.add_argument("--d6", type=Path, help="D6's root (astrid_repro.d6's run folders)")
     ap.add_argument("--out", type=Path, required=True, help="the flags table (csv)")
     a = ap.parse_args(argv)
-    if a.d1 is None and a.d7 is None and a.d6 is None:
-        ap.error("give --d1, --d7 and/or --d6")
-    t = collect(a.d1, a.d7, a.d6)
+    if a.d1 is None and a.d6 is None:
+        ap.error("give --d1 and/or --d6")
+    t = collect(a.d1, a.d6)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     t.to_csv(a.out, index=False)
     if t.empty:

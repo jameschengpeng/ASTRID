@@ -1,31 +1,31 @@
-"""The injection and leakage tests of D1 and D7 (Supplementary, "Injection and leakage tests"): the rules that
+"""The injection and leakage tests of D1 (Supplementary, "Injection and leakage tests"): the rules that
 make the cases, the patch of a case, ASTRID's fit of it, the export of the cases for the peer methods and the
-per-case scores. ``astrid_repro.d1`` and ``astrid_repro.d7`` read each dataset's input files and run them
+per-case scores. ``astrid_repro.d1`` reads D1's input files and runs them
 (``run_tests``); ``astrid_repro.d6`` fits and exports D6's real ROIs, with nothing added, with the same patch, fit
 and export.
 
-D1 and D7 have no ground truth, so known signals are added to the real movie of one recording, each at six
+D1 has no ground truth, so known signals are added to the real movie of one recording, each at six
 amplitudes, 0.5, 1, 2, 3, 4 and 5 times the recorded one (``SCALES``):
 - **the injection test** copies the spatial footprint and ΔF/F0 of a real ROI (a source) to free sites inside and
   away from astrocyte territory; the copy's ROI average is the truth;
-- **the leakage test** places an astrocyte (on D1 the location's largest astrocyte ROI, on D7 the recording's
-  largest AQuA2 event), with its ΔF/F0, over real ROIs near territory, also without its signal (x0, the
-  reference fit; ``LEAK_SCALES``); the change of an ROI's trace from x0 is the leakage.
+- **the leakage test** places an astrocyte (the location's largest astrocyte ROI), with its ΔF/F0, over real
+  ROIs near territory, also without its signal (x0, the reference fit; ``LEAK_SCALES``); the change of an ROI's
+  trace from x0 is the leakage.
 
-**The territory** (``Location``) is the pixels touched by at least ``territory_min_events`` AQuA2 events: on D1
-2 over all recordings of the imaging location, on D7 1 of the recording's own.
+**The territory** (``Location``) is the pixels touched by at least ``territory_min_events`` AQuA2 events: 2 over
+all recordings of the imaging location.
 
-**The rules** (``Rules``: D1's numbers by default; ``D7_RULES``). Lengths are in pixels of the movies' grid,
+**The rules** (``Rules``: D1's numbers by default). Lengths are in pixels of the movies' grid,
 about 2 um; ROI v is row v-1 of a recording's ΔF/F0; with several recordings, a ROI's SNR and percentile are
 means over them.
-- ``leakage_targets``: the ROIs of at least ``target_min_px`` pixels (D1 10, D7 no minimum) that do not reach into
+- ``leakage_targets``: the ROIs of at least ``target_min_px`` pixels (D1 10) that do not reach into
   the registration margin (``border_px``), with territory within ``NEAR_PX`` of them (outside the ROI), the most
   territory pixels first, ties to the higher ``snr_proxy`` and then the higher label; the first ``LEAK_TARGETS``.
-- ``injection_sources``: the ROIs of at least ``source_min_px`` pixels (D1 20, D7 no minimum) that do not reach
+- ``injection_sources``: the ROIs of at least ``source_min_px`` pixels (D1 20) that do not reach
   into the registration margin, with no AQuA2 event within ``SOURCE_CLEAR_PX`` and a usable footprint
   (``usable_source``), the highest 99th percentile of ΔF/F0 first; the first ``SOURCES``.
 - ``free_sites``: up to ``SITES`` sites of each kind, in territory (a site pixel touched by at least
-  ``site_min_events`` events: D1 4, D7 1) or away from it (no event within ``CONTROL_CLEAR_PX``); on D1 also an
+  ``site_min_events`` events: D1 4) or away from it (no event within ``CONTROL_CLEAR_PX``); on D1 also an
   evidence of at least ``SITE_MIN_EVIDENCE`` in territory and below ``CONTROL_MAX_EVIDENCE`` away from it
   (``site_evidence``). The field's pixels are drawn in a random order (``SITE_SEED``) and a pixel is kept at
   least ``SITE_GAP_PX`` from the sites of its kind kept before, more than ``SITE_CLEARANCE_PX`` from every ROI
@@ -54,7 +54,7 @@ addition (``astrid.api.load_pixels``), and the noise covariance Sigma from the d
 astrocyte is one more astrocyte component, ``A-inj``, placed before the local neuropil, on its mask dilated by
 ``ASTRO_SUPPORT_PX`` within the patch, and the evidence is raised to at least ``EVIDENCE_FLOOR`` over its mask.
 ``astro_components=False`` (the paper's ablation I) leaves out every astrocyte component, ``A-inj`` included;
-the added signals and the evidence stay as they are. Without an evidence map (D7) the raised evidence has no
+the added signals and the evidence stay as they are. Without an evidence map the raised evidence has no
 effect.
 
 **The fit** (``fit_case``): ``astrid.solver.fit`` with the settings' parameters, at most 600 iterations in the
@@ -75,9 +75,9 @@ the added astrocyte the peers see. Per case the added footprint and amplitude, w
 ROI average.
 
 **The run** of one recording (``run_tests``): its cases fitted (``fit_cases``), exported (``export_cases``) and
-scored (``score_run``) into one folder, the layout of ``astrid_repro.d1`` (its docstring) and ``d7``.
+scored (``score_run``) into one folder, the layout of ``astrid_repro.d1`` (its docstring).
 
-**The scores** (``injection_scores``, ``leakage_scores``), the columns ``stats.py d1`` and ``d7`` read, at the
+**The scores** (``injection_scores``, ``leakage_scores``), the columns ``stats.py d1`` reads, at the
 recording's frame rate, with the means removed from every trace:
 - injection, per case and method: ``corr`` (Pearson), ``gain`` (the slope of the trace on the truth) and the
   errors ||y - q|| / ||q|| unfiltered, below 2 Hz and below 0.5 Hz (``err_raw``, ``err_2hz``, ``err_05hz``);
@@ -96,7 +96,7 @@ the ring subtraction's are F - F0, with F0 each pixel's baseline taken from the 
 (``AS_IS``). ``reported`` scores every other trace as the method gives it, with only its mean removed.
 ``without_added`` removes from every other usable trace (``metrics.usable``) a running baseline by ASTRID's rule,
 the recording's own (``astrid.patch.baseline`` with the run's ``baseline_rule``: on D1 the 10th percentile of
-1-s means in a moving 60-s window, on D7 the bleaching line), taken from the trace without the added signal:
+1-s means in a moving 60-s window), taken from the trace without the added signal:
 from r - q for the raw ROI average r, which holds q unchanged, and from y - g q for any other trace y, g its gain
 on q (an approximation of its trace without the added signal). ``sbr`` is the same in both. The leakage needs no
 such step (the difference of two runs of one method, with the same F0 in both) and is the same in both.
@@ -185,7 +185,7 @@ AS_IS = ("demix", "ring")                   # F - F0 already, the same in every 
 
 @dataclass(frozen=True)
 class Rules:
-    """The numbers in which the rules of D1 and D7 differ (module docstring); the defaults are D1's."""
+    """The numbers of the rules (module docstring); the defaults are D1's."""
     target_min_px: int = TARGET_MIN_PX
     source_min_px: int = SOURCE_MIN_PX
     site_min_events: int = SITE_MIN_EVENTS
@@ -193,7 +193,6 @@ class Rules:
 
 
 D1_RULES = Rules()
-D7_RULES = Rules(target_min_px=0, source_min_px=0, site_min_events=1, site_evidence=False)
 
 
 # --------------------------------------------------------------------------------------------- the location
@@ -201,11 +200,10 @@ D7_RULES = Rules(target_min_px=0, source_min_px=0, site_min_events=1, site_evide
 class Location:
     """The field of the tests: ``field`` (``astrid.patch.Field``: the ROIs as labels 1..n, the candidate pieces,
     the territory, the evidence, the frame rate, the pixel scale and the border), the number of AQuA2 events
-    that touch each pixel (``events``; on D1 over the location's recordings, on D7 the recording's own), the
-    maximum projection from which the sources' footprints are taken (``max_proj``; on D1 the mean of the
-    recordings' projections, in float32; on D7 the recording's own, in float64) and the astrocytes
-    (``astro_label``, labels 1..m, 0 for none: on D1 the astrocyte ROIs, on D7 the recording's largest
-    event)."""
+    that touch each pixel (``events``, over the location's recordings), the
+    maximum projection from which the sources' footprints are taken (``max_proj``, the mean of the
+    recordings' projections, in float32) and the astrocytes
+    (``astro_label``, labels 1..m, 0 for none: the astrocyte ROIs)."""
     field: Field
     events: np.ndarray
     max_proj: np.ndarray
@@ -229,7 +227,7 @@ def location(name: str, neurons: np.ndarray, candidates: np.ndarray, events: np.
              territory_min_events: int = TERRITORY_MIN_EVENTS) -> Location:
     """A ``Location`` from its arrays (all (H, W)): the territory is the pixels touched by at least
     ``territory_min_events`` events, the candidates are relabelled as 4-connected pieces, and the evidence map
-    is the tagRFP evidence ``tau`` in [0, 1] (None: no evidence map, as on D7). ``max_proj`` keeps its dtype."""
+    is the tagRFP evidence ``tau`` in [0, 1] (None: no evidence map). ``max_proj`` keeps its dtype."""
     neurons = np.asarray(neurons)
     shape = (int(neurons.shape[0]), int(neurons.shape[1]))
     arrays = {"candidates": candidates, "events": events, "max_proj": max_proj, "astro_label": astro_label}

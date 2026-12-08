@@ -104,8 +104,7 @@ out: astrid_out
   converted with the pixel size; time scales (baseline, noise band, kernel, astrocyte prior) in seconds.
 - **`tau_r`, `tau_d`**: the rise and decay time constants (s) of the indicator's impulse response. They have
   no default, because they depend on the indicator. The paper used 0.045 and 0.142 s for GCaMP6f, 0.179
-  and 0.550 s for GCaMP6s, and 0.05 and 0.4 s on D1 (GCaMP6m) and D6 (jRGECO1a). On D7 they were estimated
-  from the recordings (`reproduce/datasets.yaml`).
+  and 0.550 s for GCaMP6s, and 0.05 and 0.4 s on D1 (GCaMP6m) and D6 (jRGECO1a).
 - **`territory`** (optional): astrocyte territory as an (H, W) map or (m, H, W) masks, from any source. In
   each patch, the up to three largest regions of territory (at least 80 µm²) become astrocyte components.
   Without territory there are no astrocyte components.
@@ -115,7 +114,7 @@ out: astrid_out
 - **`candidates`** (optional): an (H, W) map of candidate cells that are not ROIs (a detection's rejected
   proposals); its pieces near an ROI are fitted as unclassified sources and subtracted.
 - **`border_px`** (default 0): a margin at the image edge, such as one left by registration, whose pixels are
-  left out of every patch; ROIs within it are not fitted. The paper's D1, D6 and D7 had a 5-pixel margin.
+  left out of every patch; ROIs within it are not fitted. The paper's D1 and D6 had a 5-pixel margin.
 
 ## Outputs
 
@@ -160,7 +159,7 @@ Supplementary Table S1.
 | `max_iterations`, `footprint_steps`, `drive_steps` | 600, 200, 300 | iteration limits | `n_outer`, `n_h`, `n_deconv` |
 | `check_every`, `tolerance` | 10, 1e-3 | the convergence check | `block`, `tol_target` |
 | `baseline_bin_s`, `baseline_window_s`, `baseline_percentile` | 1 s, 60 s, 10 | the baseline F0 of each pixel: the 10th percentile of its 1-s means in a moving 60-s window | |
-| `trend_pct_per_s` | 0 | with `baseline_window_s=None`: one percentile along a line of this slope (the paper's short one-photon recordings: 3-s bins) | |
+| `trend_pct_per_s` | 0 | with `baseline_window_s=None`: one percentile along a line of this slope (for a short recording whose baseline drifts steadily) | |
 
 ```python
 s = astrid.Settings(kappa_d=4, kappa_np=0.3)       # or Settings.from_yaml("settings.yaml")
@@ -232,7 +231,7 @@ The results are the same bitwise either way.
 
 ## Reproducing the paper
 
-See [`reproduce/README.md`](reproduce/README.md): the paper's evaluation on its seven datasets, its tables, and
+See [`reproduce/README.md`](reproduce/README.md): the paper's evaluation on its six datasets, its tables, and
 the code that draws the data panels of its figures.
 
 - **From public data alone:** D2–D5 (the Allen Brain Observatory, CRCNS cai-1, NAOMi and one-photon datasets),
@@ -240,14 +239,14 @@ the code that draws the data panels of its figures.
   Supplementary Fig. S7). For D3, the export every method read is built from the CRCNS download, with the
   ROI of each cell from `reproduce/cai1_rois`, drawn by hand once, blind to all methods (the dataset ships
   none).
-- **With the recordings of D1, D6 and D7:** these datasets were recorded in the laboratory of Axel Nimmerjahn
+- **With the recordings of D1 and D6:** these datasets were recorded in the laboratory of Axel Nimmerjahn
   (Salk Institute). They are available from the corresponding authors of the paper on request and with his
   permission, as the documented input files that the builders below read, with imaging locations and
   recordings named generically.
   Their settings, the ROI detection, the builders of their tests and the statistics of their
-  tables are here: `reproduce/astrid_repro/d1.py`, `d7.py` and `d6.py` read documented input files (the ROIs, the
+  tables are here: `reproduce/astrid_repro/d1.py` and `d6.py` read documented input files (the ROIs, the
   AQuA2 event counts and the movies, on D6 the two channels of each recording), add the known signals of the
-  injection and leakage tests (D1, D7) or make the two movies of the two-color test (D6), fit and export the cases
+  injection and leakage tests (D1) or make the two movies of the two-color test (D6), fit and export the cases
   for the peer methods, and score them; `stats.py` makes the tables. D6's table in the paper scores every peer
   trace after its own running baseline is removed (`stats d6 --baseline equal`). Their figures, the simulations behind ASTRID's
   default settings and several further checks of the paper were made with the authors' in-house analysis code,

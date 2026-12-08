@@ -17,8 +17,7 @@ from astrid_repro import metrics  # noqa: E402
 
 def test_dataset_settings() -> None:
     cfg = yaml.safe_load((ROOT / "reproduce" / "datasets.yaml").read_text(encoding="utf-8"))["datasets"]
-    assert set(cfg) == {"D1", "D2_ABO", "D3_cai1", "D4_NAOMi", "D5_one_photon", "D6", "D7_location1",
-                        "D7_location2"}
+    assert set(cfg) == {"D1", "D2_ABO", "D3_cai1", "D4_NAOMi", "D5_one_photon", "D6"}
     for name, c in cfg.items():
         taus = [(c["tau_r"], c["tau_d"])] if not isinstance(c["tau_r"], dict) else \
             [(c["tau_r"][k], c["tau_d"][k]) for k in c["tau_r"]]
@@ -30,7 +29,7 @@ def test_dataset_settings() -> None:
                 for kd, knp in pairs:
                     astrid.Settings(tau_r=tau_r, tau_d=tau_d, kappa_d=kd, kappa_np=knp)
             else:
-                assert s.kappa_d == 2.0 and s.kappa_np == 0.1          # the defaults on D1, D6 and D7
+                assert s.kappa_d == 2.0 and s.kappa_np == 0.1          # the defaults on D1 and D6
 
 
 def test_measures() -> None:

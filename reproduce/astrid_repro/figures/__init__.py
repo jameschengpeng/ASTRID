@@ -11,6 +11,6 @@ docstring and in the Supplementary Section "Example panels".
   evaluation (GPL-2, ``reproduce/tuncat_eval``) handed in at run time for the example panels;
 - ``common``: the methods' names, colors and order, the marks of the tests, the plot of the scores.
 
-The panels of D1, D6 and D7 and of the simulations (Figures 1-3, Supplementary Figures S2-S6) are not part of
+The panels of D1 and D6 and of the simulations (Figures 1-3, Supplementary Figures S2-S6) are not part of
 this code yet.
 """

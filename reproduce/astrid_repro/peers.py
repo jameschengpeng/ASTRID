@@ -1,5 +1,5 @@
 """The peer methods on exported cases, with their authors' code: FISSA, TUnCaT and TUnCaT + territory, CNMF and
-CNMF + territory (CaImAn), as they ran on D1, D6 and D7.
+CNMF + territory (CaImAn), as they ran on D1 and D6.
 
 FISSA, TUnCaT and CaImAn are GPL and are not part of this repository. Install them in an environment of their
 own and run this module there. It imports none of them until a method needs it, and nothing from ``astrid``.

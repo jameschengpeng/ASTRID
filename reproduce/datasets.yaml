@@ -1,14 +1,13 @@
-# ASTRID's inputs and settings on the paper's seven datasets, as they were run. Settings use the paper's names
+# ASTRID's inputs and settings on the paper's six datasets, as they were run. Settings use the paper's names
 # (astrid.Settings); anything not listed is the default (Supplementary Table S1).
 #
-# Baseline: by default, F0 of each pixel is the 10th percentile of its 1-s means in a moving 60-s window (D7's own
-# rule is in its settings below).
+# Baseline: F0 of each pixel is the 10th percentile of its 1-s means in a moving 60-s window.
 #
-# Iterations: the fits of ASTRID were allowed at most 600 iterations, the default, everywhere (D1 and D7's
-# injection tests, D6, every D2-D5 setting and every runtime measurement) except in the leakage tests of D1 and
-# D7, where they were allowed at most 2,000 iterations (leakage_test_settings below).
+# Iterations: the fits of ASTRID were allowed at most 600 iterations, the default, everywhere (D1's injection
+# test, D6, every D2-D5 setting and every runtime measurement) except in the leakage test of D1, where they
+# were allowed at most 2,000 iterations (leakage_test_settings below).
 #
-# The edge: on D1, D6 and D7, ROIs within 5 pixels of the image edge, a margin left by registration, were not used
+# The edge: on D1 and D6, ROIs within 5 pixels of the image edge, a margin left by registration, were not used
 # as cases, and the pixels of this margin were left out of the input of every method (border_px: 5). Injection
 # sites lay at least 15 pixels inside the field.
 #
@@ -92,29 +91,3 @@ datasets:
     evidence: none
     candidates: the ROI detection's candidate map (neuronal channel)
     settings: {}
-  D7_location1:
-    description: one-photon spinal cord (wearable microscope); nuclear GCaMP7f neurons and GCaMP6f astrocytes in one channel
-    fps: 22.7
-    um_per_px: 2.07
-    tau_r: 0.0246                   # estimated from the recordings (Supplementary, Datasets)
-    tau_d: 2.4126
-    border_px: 5
-    territory: pixels touched by >= 1 of the recording's own local AQuA2 events (aqua2_settings/D7_location1.csv)
-    evidence: none
-    candidates: none
-    settings: {baseline_bin_s: 3.0, baseline_window_s: null, baseline_percentile: 10.0,
-               trend_pct_per_s: -0.13918120899243336}
-    leakage_test_settings: {max_iterations: 2000}
-  D7_location2:
-    description: as location 1
-    fps: 15.0
-    um_per_px: 2.07
-    tau_r: 0.0362
-    tau_d: 1.3879
-    border_px: 5
-    territory: as location 1 (aqua2_settings/D7_location2.csv)
-    evidence: none
-    candidates: none
-    settings: {baseline_bin_s: 3.0, baseline_window_s: null, baseline_percentile: 10.0,
-               trend_pct_per_s: -0.07277474876945786}
-    leakage_test_settings: {max_iterations: 2000}

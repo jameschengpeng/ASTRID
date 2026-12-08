@@ -4,7 +4,7 @@ tests", "Two-color test on D6", "Statistics and runtime").
 - ``error``: injection test, ||y - q|| / ||q|| with y the method's trace and q the added signal, both low-passed
   below 0.5 Hz (an FFT low-pass) and their means removed; 0 is exact recovery, 1 a flat trace.
 - ``leakage``: leakage test, ||dy|| / ||q|| with dy the change of the trace when the astrocyte signal is added
-  and q that signal averaged over the ROI, means removed (unfiltered on D1 and D7; below 5 Hz on D6, where q is
+  and q that signal averaged over the ROI, means removed (unfiltered on D1; below 5 Hz on D6, where q is
   the real astrocyte channel); 0 is ideal, the raw ROI average scores 1.
 - ``gain`` (secondary): the regression slope of the trace on the added signal, means removed.
 - ``usable`` and the failure rule: a trace that is missing, not finite or constant is scored as the raw ROI
@@ -55,7 +55,7 @@ def gain(trace: np.ndarray, truth: np.ndarray) -> float:
 
 def leakage(with_astro: np.ndarray, without: np.ndarray, astro_in_roi: np.ndarray, fps: float,
             f: float | None = None) -> float:
-    """The leakage test's measure (module docstring): unfiltered (``f`` None) on D1 and D7, ``f`` = 5 Hz on D6."""
+    """The leakage test's measure (module docstring): unfiltered (``f`` None) on D1, ``f`` = 5 Hz on D6."""
     d = band(np.asarray(with_astro, dtype=np.float64) - np.asarray(without, dtype=np.float64), f, fps)
     return float(np.linalg.norm(d) / np.linalg.norm(band(astro_in_roi, f, fps)))
 

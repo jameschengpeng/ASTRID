@@ -1,8 +1,8 @@
-"""The statistics and tables of D1, D6, D7 and the ablations, from the per-case scores (Methods, "Statistics";
+"""The statistics and tables of D1, D6 and the ablations, from the per-case scores (Methods, "Statistics";
 Supplementary, "Injection and leakage tests", "Two-color test on D6").
 
 Every table follows one rule. A unit's score is the median of a measure over its cases: on D1 and D6 the unit is the
-imaging location (all its recordings together), on D7 the recording. Each column gives the mean ± SD over the units
+imaging location (all its recordings together). Each column gives the mean ± SD over the units
 and, for each other method, ASTRID minus that method, the units where ASTRID is better, and the p of a two-sided
 paired Wilcoxon signed-rank test over the units, Holm-corrected over the column's comparisons
 (``metrics.wilcoxon_p`` with SciPy's default method, in every table; ``metrics.holm``). The raw
@@ -10,13 +10,13 @@ ROI average is a reference row without a test. Methods are named as in the score
 ``tuncat``, ``tuncat_astro`` (TUnCaT + terr.), ``fissa``, ``cnmf``, ``cnmf_astro`` (CNMF + terr.), ``ring``,
 ``suite2p`` and ``roi`` (the raw ROI average).
 
-**Cases a "+ terr." variant could not process** (``astrid_repro.pairing``; ``--flags`` of ``d1``, ``d6`` and ``d7``)
+**Cases a "+ terr." variant could not process** (``astrid_repro.pairing``; ``--flags`` of ``d1`` and ``d6``)
 are left out of that variant's scores, and each comparison with it takes ASTRID's unit scores over its remaining
 cases (a column's ``paired``: ASTRID's scores, their mean and the units; ``left_out``: the cases left out); a unit
 with none of its cases left drops out of that comparison. Every other method and comparison keeps every case.
 Without ``--flags`` every case is kept.
 
-**D1 and D7** add their signals at six amplitudes (``LEVELS``, ``cases.SCALES``). A unit's score at a level is its
+**D1** adds its signals at six amplitudes (``LEVELS``, ``cases.SCALES``). A unit's score at a level is its
 median over its cases at that level; the primary test of a measure is over its curve, each unit's mean of its six
 level scores, against the seven comparators (Holm over the seven), and each level is tested the same way (Holm over
 the seven within the level). Each level also carries its difficulty ratio, the median and quartiles over its cases
@@ -42,16 +42,10 @@ Commands (from ``reproduce/``: ``python -m astrid_repro.stats <command> --help``
   kept transient size (``d6_size_table``) where every recording has it. Both take ``--baseline``: ``reported``,
   every trace as the method gives it, or ``equal`` (the paper's table), every trace but ASTRID's and the ring
   subtraction's minus its own running baseline under ASTRID's rule (``D6_EQUAL_BASELINE``).
-- ``d7``: D7's tests from every recording's per-case scores of one scoring (``--baseline``; the paper's tables
-  use ``without_added``), with D7's failure rule (``d7_tables``), as D1's, the recording being the unit, with the
-  imaging locations apart and the failures. Output: ``d7.json`` and ``d7.md``.
-- ``d7-split``: D7's error split (Supplementary Equation S24, ``d7_split_table``) from every recording's traces:
-  per case and method the gain and residual parts of the squared error below 0.5 Hz, and the x3 cases with a
-  gain below 0.5. Output: ``d7_split_cases.csv``, ``d7_split.json`` and ``.md``.
-- ``nesting``: the tests' units nested in mice (Supplementary Table S5, ``nesting``) from the records of ``d1``,
-  ``d6`` and ``d7`` (D1's and D7's error and leakage curves, D6's primary column): per mouse on every dataset; on
-  D1 also a mixed model (statsmodels, the extra ``nesting``) and a hierarchical bootstrap. Output:
-  ``nesting.json`` and ``.md``.
+- ``nesting``: the tests' units nested in mice (Supplementary Table S5, ``nesting``) from the records of ``d1``
+  and ``d6`` (D1's error and leakage curves, D6's primary column): per mouse on both datasets; on D1 also a
+  mixed model (statsmodels, the extra ``nesting``) and a hierarchical bootstrap. Output: ``nesting.json`` and
+  ``.md``.
 """
 
 from __future__ import annotations
@@ -68,7 +62,6 @@ import pandas as pd
 from scipy.signal import find_peaks
 
 from astrid_repro import pairing
-from astrid_repro.cases import BASELINES, SCORE_DIRS
 from astrid_repro.metrics import holm, leakage, lowpass_fourier, usable, wilcoxon_p
 from astrid_repro.public_data import minus_baseline
 
@@ -78,7 +71,7 @@ NAMES = {"demix": "ASTRID", "tuncat": "TUnCaT", "tuncat_astro": "TUnCaT + terr."
          "cnmf": "CNMF", "cnmf_astro": "CNMF + terr.", "ring": "Ring", "suite2p": "Suite2p", "roi": "raw ROI"}
 COMPARED = ("tuncat", "tuncat_astro", "fissa", "cnmf", "cnmf_astro", "ring", "suite2p")   # Holm over these
 METHODS = (OURS, *COMPARED, *REFERENCE)
-LEVELS = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0)   # the six amplitudes of D1's and D7's tests (cases.SCALES)
+LEVELS = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0)   # the six amplitudes of D1's tests (cases.SCALES)
 LOW_GAIN = 0.5                         # cases with a gain below this are counted
 
 
@@ -92,7 +85,7 @@ def fmt_p(p: float) -> str:
 
 
 def fmt_p4(p: float) -> str:
-    """Four decimals (D6 and D7)."""
+    """Four decimals (D6)."""
     return "p < 0.0001" if p < 0.0001 else f"p {p:.4f}"
 
 
@@ -107,7 +100,7 @@ def write_json(path: Path, record: Any) -> None:
     path.write_text(json.dumps(record, indent=1), encoding="utf-8")
 
 
-# ----------------------------------------------------------------------------------------- D1 and D7 on the grid
+# ----------------------------------------------------------------------------------------- D1 on the grid
 
 def cell2(x: pd.Series) -> str:
     return f"{x.mean():.2f} ± {x.std(ddof=1):.2f}"
@@ -149,7 +142,7 @@ def grid_curves(t: pd.DataFrame, unit: str, value: str, name: str, ratio: str, i
                 better: str = "lower", left: Mapping[str, np.ndarray] | None = None) -> dict[str, Any]:
     """The columns of one measure: every level (each unit's median over its cases at that level, with the level's
     difficulty ratio ``ratio``), then the curve (each unit's mean of its six level scores). ``info``: per unit the
-    fields every column carries (D1 the mouse and the recordings, D7 the location). ``left``: per "+ terr."
+    fields every column carries (D1's mouse and recordings). ``left``: per "+ terr."
     variant, which rows of ``t`` belong to the cases it leaves out (``pairing.mask``): its own rows there are
     dropped, ASTRID's scores for its comparison are taken over its remaining cases (``grid_column``'s ``paired``),
     and each column counts the cases left out (``left_out``)."""
@@ -192,7 +185,7 @@ def grid_curves(t: pd.DataFrame, unit: str, value: str, name: str, ratio: str, i
 def grid_dataset(inj: pd.DataFrame, leak: pd.DataFrame, unit: str, info: Mapping[str, pd.DataFrame],
                  left_inj: Mapping[str, np.ndarray] | None = None,
                  left_leak: Mapping[str, np.ndarray] | None = None) -> dict[str, Any]:
-    """Every column of D1 or D7 (module docstring): the primary measures (the error below 0.5 Hz, the leakage)
+    """Every column of D1 (module docstring): the primary measures (the error below 0.5 Hz, the leakage)
     per level and curve, the secondary ones (the gain's distance from 1, the kept correlation, the error at
     astrocyte and at control sites) the same way, and per level the cases with a gain below ``LOW_GAIN``.
     ``left_inj``, ``left_leak``: per "+ terr." variant, the rows of the cases it leaves out (``grid_curves``); the
@@ -783,265 +776,6 @@ def d6_markdown(record: dict[str, Any], name: str = "d6") -> str:
     return "\n".join(lines)
 
 
-# ----------------------------------------------------------------------------------------------------- D7
-
-D7_ERRORS = ("err_05hz", "err_2hz", "err_raw")
-
-
-def d7_tables(root: Path, baseline: str = "reported", flags: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
-    """D7's per-case tables over every recording's scores of ``baseline`` (``cases.SCORE_DIRS``), with D7's
-    failure rule applied. A case that a "+ terr." variant could not process (``flags``, ``astrid_repro.pairing``)
-    is not a failure: that variant's row has ``status`` "left out" and no scores.
-
-    Inputs, one folder per recording under ``root``, named ``<location>_<k>`` (the location, then the recording's
-    name after the last underscore): ``compare/index.json`` (the cases, ``astrid_repro.peers``' format) and, in
-    the scoring's folder, ``injection_scores.csv`` (``case``, ``method``, ``corr``, ``gain``, ``err_05hz``,
-    ``err_2hz``, ``err_raw``, ``sbr``) and ``leakage_scores.csv`` (``target``, ``scale``, ``method``, ``leak``,
-    ``kept_corr``, ``arr``); a recording counts once its scorer's printout ``summary.txt`` is there.
-
-    The failure rule: a method's trace that is missing (no score row for a case of the index), not finite or
-    constant (a NaN correlation) is scored as the raw ROI average: its errors, gain and correlation on that case,
-    and leakage 1 with the raw ROI's kept correlation (``status`` "failure")."""
-    if baseline not in BASELINES:
-        raise ValueError(f"baseline must be one of {BASELINES}, got {baseline!r}")
-    folder = SCORE_DIRS[baseline]
-    left = {m: pairing.keys(flags, "D7", m) for m in pairing.PAIRED} if flags is not None else {}
-    inj, leak = [], []
-    roi = REFERENCE[0]
-    runs = sorted(p.parent.parent for p in root.glob(f"*/{folder}/summary.txt"))
-    if not runs:
-        raise SystemExit(f"no recording scored under {root} (*/{folder}/summary.txt)")
-    for run in runs:
-        location, k = run.name.rsplit("_", 1)
-        rec = f"{location}/{k}"
-        index = json.loads((run / "compare" / "index.json").read_text(encoding="utf-8"))
-        cases = [c for c in index if c["test"] == "injection"]
-        if cases:
-            s = pd.read_csv(run / folder / "injection_scores.csv")
-            for c in cases:
-                g = s[s.case == c["spec"]].set_index("method")
-                if roi not in g.index:
-                    raise SystemExit(f"{run.name} {c['spec']}: no raw ROI row")
-                for m in METHODS:
-                    row = {"recording": rec, "location": location, "case": c["spec"], "site": c["site"],
-                           "scale": float(c["scale"]), "method": m}
-                    if (location, rec, pairing.base_of(c["spec"])) in left.get(m, ()):
-                        inj.append(row | {"status": "left out",
-                                          **dict.fromkeys((*D7_ERRORS, "gain", "corr"), float("nan")),
-                                          "sbr": float(g.loc[roi, "sbr"])})
-                        continue
-                    ok = (m in g.index and np.isfinite(g.loc[m, list(D7_ERRORS)].to_numpy(float)).all()
-                          and np.isfinite(float(g.loc[m, "corr"])))
-                    src = g.loc[m] if ok else g.loc[roi]
-                    inj.append(row | {"status": "ok" if ok else "failure",
-                                      **{e: float(src[e]) for e in (*D7_ERRORS, "gain", "corr")},
-                                      "sbr": float(g.loc[roi, "sbr"])})
-        cases = [c for c in index if c["test"] == "leakage" and c["scale"] > 0]
-        if cases:
-            s = pd.read_csv(run / folder / "leakage_scores.csv")
-            for c in cases:
-                g = s[(s.target == c["base"]) & (s.scale == c["scale"])].set_index("method")
-                for m in METHODS:
-                    row = {"recording": rec, "location": location, "target": c["base"],
-                           "scale": float(c["scale"]), "method": m}
-                    if (location, rec, c["base"]) in left.get(m, ()):
-                        leak.append(row | {"status": "left out", "leak": float("nan"), "kept_corr": float("nan"),
-                                           "arr": float(g.loc[roi, "arr"])})
-                        continue
-                    ok = (m in g.index and np.isfinite(float(g.loc[m, "leak"]))
-                          and np.isfinite(float(g.loc[m, "kept_corr"])))
-                    leak.append(row | {"status": "ok" if ok else "failure",
-                                       "leak": float(g.loc[m, "leak"]) if ok else 1.0,
-                                       "kept_corr": float(g.loc[m if ok else roi, "kept_corr"]),
-                                       "arr": float(g.loc[roi, "arr"])})
-    return {"injection": pd.DataFrame(inj), "leakage": pd.DataFrame(leak)}
-
-
-def d7_injection_status(run: Path, index: list[dict[str, Any]], baseline: str = "reported") -> pd.DataFrame:
-    """Per injected case and method of one recording, ``status`` ok or failure under D7's failure rule
-    (``d7_tables``), from the scores of ``baseline``."""
-    s = pd.read_csv(run / SCORE_DIRS[baseline] / "injection_scores.csv")
-    rows = []
-    for c in [c for c in index if c["test"] == "injection"]:
-        g = s[s.case == c["spec"]].set_index("method")
-        for m in METHODS:
-            ok = (m in g.index and np.isfinite(g.loc[m, list(D7_ERRORS)].to_numpy(float)).all()
-                  and np.isfinite(float(g.loc[m, "corr"])))
-            rows.append({"case": c["spec"], "method": m, "status": "ok" if ok else "failure"})
-    return pd.DataFrame(rows)
-
-
-def d7_info(t: pd.DataFrame) -> pd.DataFrame:
-    return t[t.method == OURS].groupby("recording").agg(location=("location", "first"))
-
-
-def d7_locations(primary: dict[str, Any]) -> dict[str, Any]:
-    """The imaging locations apart: per primary column and location, the mean and SD of each method and the
-    recordings where ASTRID is lower; no test. Against a "+ terr." variant with cases left out, ASTRID's scores
-    over its remaining cases (the column's ``paired``), with their mean (``ours_mean``)."""
-    out: dict[str, Any] = {}
-    for col, c in primary.items():
-        units = pd.DataFrame(c["scores"], index=c["units"])
-        paired = {m: pd.Series(p["ours"], index=c["units"]) for m, p in c.get("paired", {}).items()}
-        where = pd.Series(c["location"], index=c["units"])
-        out[col] = {}
-        for location, sub in units.groupby(where):
-            ours = {m: paired[m][sub.index] if m in paired else sub[OURS] for m in COMPARED}
-            out[col][str(location)] = {"n": int(len(sub)), "mean": {m: float(sub[m].mean()) for m in METHODS},
-                                       "sd": {m: float(sub[m].std(ddof=1)) if len(sub) > 1 else float("nan")
-                                              for m in METHODS},
-                                       "wins": {m: int((ours[m] < sub[m]).sum()) for m in COMPARED}}
-            if paired:
-                out[col][str(location)]["ours_mean"] = {m: float(ours[m][sub[m].notna()].mean()) for m in paired}
-    return out
-
-
-def d7(root: Path, baseline: str = "reported", flags: pd.DataFrame | None = None) -> dict[str, Any]:
-    """D7's record (``d7_tables``): the recording is the unit (``grid_dataset``), with the imaging locations apart
-    (``d7_locations``) and the failures per test and method; with ``flags`` (``astrid_repro.pairing``), the cases
-    the "+ terr." variants could not process are left out of their scores, ASTRID's paired with them, and counted
-    apart from the failures (``left_out``)."""
-    t = d7_tables(root, baseline, flags)
-    left_inj, left_leak = left_masks(t["injection"], t["leakage"], flags, "D7")
-    d = grid_dataset(t["injection"], t["leakage"], "recording",
-                     {"injection": d7_info(t["injection"]), "leakage": d7_info(t["leakage"])}, left_inj, left_leak)
-    d["locations"] = d7_locations(d["primary"])
-    d["failures"] = {k: {"cases": int((v.method == OURS).sum()),
-                         **{m: int(((v.method == m) & (v.status == "failure")).sum()) for m in METHODS}}
-                     | ({"left_out": {m: int(((v.method == m) & (v.status == "left out")).sum())
-                                      for m in pairing.PAIRED}} if flags is not None else {})
-                     for k, v in t.items()}
-    return {"unit": "recording", "recordings": int(t["injection"].recording.nunique()), "baseline": baseline, **d}
-
-
-def d7_markdown(record: dict[str, Any]) -> str:
-    lines = grid_markdown(record, f"D7: the injection and leakage tests over the recordings ({record['baseline']})")
-    lines += ["## The imaging locations apart", "",
-              "Mean ± SD over each location's recordings, and the recordings where ASTRID is lower; no test.", "",
-              "| column | location | n | " + " | ".join(NAMES[m] for m in METHODS) + " |",
-              "|---|---|---|" + "---|" * len(METHODS)]
-    for col, per in record["locations"].items():
-        for location, c in per.items():
-            vals = [f"{c['mean'][m]:.3f} ± {c['sd'][m]:.3f}"
-                    + ("" if m in (OURS, *REFERENCE) else f" ({c['wins'][m]}/{c['n']})") for m in METHODS]
-            lines.append(f"| {col} | {location} | {c['n']} | " + " | ".join(vals) + " |")
-    for name, f in record["failures"].items():
-        lines += ["", f"Failures ({name}, {f['cases']} cases of ASTRID, scored as the raw ROI): "
-                  + ", ".join(f"{NAMES[m]} {f[m]}" for m in METHODS if m not in REFERENCE) + "."]
-        if "left_out" in f:
-            lines.append(f"Left out ({name}; not processed, ASTRID paired): "
-                         + ", ".join(f"{NAMES[m]} {n}" for m, n in f["left_out"].items()) + ".")
-    lines.append("")
-    return "\n".join(lines)
-
-
-# ------------------------------------------------------------------------------------------ D7's error split
-
-SPLIT_METHODS = ("demix", "ring", "fissa", "tuncat", "tuncat_astro", "cnmf", "cnmf_astro", "suite2p")
-SPLIT_VALUES = ("err05", "gain_part", "resid_part", "g05", "g_raw", "dev05", "dev_raw")
-SPLIT_BAND_HZ = 0.5                    # the error's band
-
-
-def error_split(trace: np.ndarray, truth: np.ndarray, fps: float) -> dict[str, float]:
-    """Supplementary Equation S24 for one trace y and its added signal q, both low-passed below 0.5 Hz with their
-    means removed (the error's own signals): ``g05`` = y·q / q·q, the gain part (1 - g05)², and the residual part
-    |y - g05 q|² / |q|², whose sum is the squared error ``err05``; and ``g_raw``, the gain on the unfiltered
-    traces (D1's gain). Each trace in its own precision, as ``cases.injection_scores`` scores it."""
-    from astrid_repro.cases import ac, band
-
-    yb, qb = band(trace, SPLIT_BAND_HZ, fps), band(truth, SPLIT_BAND_HZ, fps)
-    g = float(yb @ qb / (qb @ qb))
-    r = yb - g * qb
-    return {"g05": g, "gain_part": (1 - g) ** 2, "resid_part": float(r @ r / (qb @ qb)),
-            "err05": float(np.linalg.norm(yb - qb) / np.linalg.norm(qb)),
-            "g_raw": float(ac(trace) @ ac(truth) / (ac(truth) @ ac(truth)))}
-
-
-def d7_error_split(run: Path, results: list[Path] | None = None) -> pd.DataFrame:
-    """One recording's error split (``error_split``) on the traces as the methods give them, one row per injected
-    case and method of ``SPLIT_METHODS``, with D7's failure rule (``d7_injection_status``): a failed method takes
-    the raw ROI average's values (``failed`` True). ``g_raw_as_is`` and ``g05_as_is`` are the method's own gains
-    whatever its status (NaN without a trace), from which the gains below ``LOW_GAIN`` are counted; ``dev_raw``
-    and ``dev05`` are |g - 1|. Inputs: a D7 run folder (``astrid_repro.d7``: ``run.json``, ``compare/``,
-    ``injection/``, ``scores/``) and the folders of the peers' results (default ``<run>/compare/results``)."""
-    from astrid_repro.cases import case_traces
-
-    fps = float(json.loads((run / "run.json").read_text(encoding="utf-8"))["fps"])
-    index = json.loads((run / "compare" / "index.json").read_text(encoding="utf-8"))
-    status = d7_injection_status(run, index)
-    folders = results if results is not None else [run / "compare" / "results"]
-    rows = []
-    for c in [c for c in index if c["test"] == "injection"]:
-        tr = case_traces(run / "injection", folders, c["spec"])
-        truth = np.load(run / "compare" / f"{c['spec']}.npz")["truth"]
-        vals = {m: error_split(tr[m], truth, fps) for m in (*SPLIT_METHODS, *REFERENCE) if m in tr}
-        st = status[status.case == c["spec"]].set_index("method").status
-        for m in SPLIT_METHODS:
-            ok = st[m] == "ok"
-            own = vals.get(m, {"g_raw": float("nan"), "g05": float("nan")})
-            rows.append({"case": c["spec"], "scale": c["scale"], "method": m, "failed": not ok,
-                         **(vals[m] if ok else vals[REFERENCE[0]]),
-                         "g_raw_as_is": own["g_raw"], "g05_as_is": own["g05"]})
-    t = pd.DataFrame(rows)
-    t["dev_raw"] = (t.g_raw - 1).abs()
-    t["dev05"] = (t.g05 - 1).abs()
-    return t
-
-
-def d7_split_table(root: Path, results: list[str] | None = None) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The error split over D7's recordings (``d7_tables``' folders under ``root``; ``results``: the peers'
-    results folders, relative to each recording's folder, default ``compare/results``): the per-case rows
-    (with ``location`` and ``recording``) and the record. Per recording, the median of each value of
-    ``SPLIT_VALUES`` over its cases at each strength; then per method and strength the mean ± SD over the
-    recordings (so the parts need not add up to the squared error) and the mean of each imaging location; and
-    the x3 cases whose gain, raw or below 0.5 Hz, is below ``LOW_GAIN`` (the traces as they are). Descriptive,
-    without tests."""
-    runs = sorted(p.parent.parent for p in root.glob("*/scores/summary.txt"))
-    if not runs:
-        raise SystemExit(f"no scored recording under {root}")
-    parts = []
-    for run in runs:
-        location, k = run.name.rsplit("_", 1)
-        folders = [run / r for r in (results or ["compare/results"])]
-        parts.append(d7_error_split(run, folders).assign(location=location, recording=f"{location}/{k}"))
-    t = pd.concat(parts, ignore_index=True)
-    rec = t.groupby(["recording", "location", "method", "scale"])[list(SPLIT_VALUES)].median().reset_index()
-    record: dict[str, Any] = {"recordings": len(runs), "by_strength": {}, "by_location": {}}
-    for scale, g in rec.groupby("scale"):
-        key = f"x{scale:g}"
-        record["by_strength"][key] = {m: {v: {"mean": float(g[g.method == m][v].mean()),
-                                              "sd": float(g[g.method == m][v].std(ddof=1))}
-                                          for v in SPLIT_VALUES} for m in SPLIT_METHODS}
-        record["by_location"][key] = {loc: {m: {v: float(h[h.method == m][v].mean()) for v in SPLIT_VALUES}
-                                            for m in SPLIT_METHODS} for loc, h in g.groupby("location")}
-    x3 = t[t.scale == 3]
-    record["low_gain_x3"] = {"cases": int((x3.method == OURS).sum()),
-                             "raw": {m: int((x3[x3.method == m].g_raw_as_is < LOW_GAIN).sum()) for m in SPLIT_METHODS},
-                             "g05": {m: int((x3[x3.method == m].g05_as_is < LOW_GAIN).sum()) for m in SPLIT_METHODS}}
-    return t, record
-
-
-def d7_split_markdown(record: dict[str, Any]) -> str:
-    lines = ["# D7: the error split (descriptive)", "",
-             "Per injected case: y and q, the trace and the added signal below 0.5 Hz with their means removed; "
-             "g = y·q / q·q; error² = (1 - g)² + |y - g q|² / |q|². Each recording's median over its cases, then "
-             f"mean ± SD over the {record['recordings']} recordings. A failed trace takes the raw ROI's values.", ""]
-    for key, block in record["by_strength"].items():
-        lines += [f"**{key}**", "", "| method | error | gain part | residual part | g (0.5 Hz) | g (raw) | "
-                  "mean abs(g - 1) (raw) |", "|---|---|---|---|---|---|---|"]
-        for m in SPLIT_METHODS:
-            b = block[m]
-            cells = [f"{b[v]['mean']:.3f} ± {b[v]['sd']:.3f}" for v in ("err05", "gain_part", "resid_part", "g05",
-                                                                        "g_raw")]
-            lines.append(f"| {NAMES[m]} | " + " | ".join(cells) + f" | {b['dev_raw']['mean']:.3f} |")
-        lines.append("")
-    low = record["low_gain_x3"]
-    lines += [f"x3 cases with a gain below {LOW_GAIN} (of {low['cases']}; the traces as they are): raw gain "
-              + ", ".join(f"{NAMES[m]} {low['raw'][m]}" for m in SPLIT_METHODS) + "; 0.5-Hz gain "
-              + ", ".join(f"{NAMES[m]} {low['g05'][m]}" for m in SPLIT_METHODS) + ".", ""]
-    return "\n".join(lines)
-
-
 # ------------------------------------------------------------------------------------- imaging locations in mice
 
 NEST_BOOT, NEST_SEED = 10_000, 0       # the hierarchical bootstrap's resamples and seed
@@ -1053,14 +787,13 @@ D6_NEST_COLUMN = "leakage in territory"
 NEST_GRID_COLUMNS = ("error curve", "leakage curve")
 
 
-def nesting_columns(d1: Path, d6: Path, d7: Path) -> list[dict[str, Any]]:
-    """Every column the check covers, from the tables' own per-unit scores: D1's and D7's error and leakage curves
-    (``stats d1``'s and ``stats d7``'s records, Holm over the seven) and D6's primary column (``stats d6``'s
-    record). A unit's mouse is the tables' own: on D1 and D6 the start of the location's name, on D7 the location
-    (one mouse each). Against a "+ terr." variant with cases left out, ASTRID's scores are those over its remaining
-    cases (the column's ``paired``, ``ours_for``)."""
+def nesting_columns(d1: Path, d6: Path) -> list[dict[str, Any]]:
+    """Every column the check covers, from the tables' own per-unit scores: D1's error and leakage curves
+    (``stats d1``'s record, Holm over the seven) and D6's primary column (``stats d6``'s record). A unit's mouse
+    is the tables' own, the start of the location's name. Against a "+ terr." variant with cases left out,
+    ASTRID's scores are those over its remaining cases (the column's ``paired``, ``ours_for``)."""
     cols: dict[str, list[dict[str, Any]]] = {}
-    for ds, path, mouse_key in (("D1", d1, "mouse"), ("D7", d7, "location")):
+    for ds, path, mouse_key in (("D1", d1, "mouse"),):
         rec = json.loads(path.read_text(encoding="utf-8"))
         cols[ds] = []
         for col in NEST_GRID_COLUMNS:
@@ -1075,7 +808,7 @@ def nesting_columns(d1: Path, d6: Path, d7: Path) -> list[dict[str, Any]]:
            "scores": {m: dict(zip(c["locations"], c["scores"][m], strict=True)) for m in (OURS, *COMPARED)},
            "ours_for": ours_for(c, c["locations"]),
            "p_holm": {m: c["stats"][m]["p_holm"] for m in COMPARED}}
-    return [*cols["D1"], six, *cols["D7"]]
+    return [*cols["D1"], six]
 
 
 def ours_for(column: dict[str, Any], units: list[str]) -> dict[str, dict[str, float]]:
@@ -1146,7 +879,7 @@ def nesting_bootstrap(d: pd.Series, mouse: pd.Series) -> dict[str, Any]:
     return {"ci_low": float(lo), "ci_high": float(hi), "p": p, "n_boot": NEST_BOOT, "seed": NEST_SEED}
 
 
-def nesting(d1_folder: Path, d6: Path, d7: Path, mixed_model: bool = True) -> dict[str, Any]:
+def nesting(d1_folder: Path, d6: Path, mixed_model: bool = True) -> dict[str, Any]:
     """The check of the tests' units nested in mice (Supplementary Section "Imaging locations within mice", Table
     S5), from the tables' records (``nesting_columns``). Per column and comparator, d = ASTRID's score minus the
     other method's per unit (lower is better, so d < 0 favors ASTRID); the direction is the sign of d's mean, the
@@ -1157,7 +890,7 @@ def nesting(d1_folder: Path, d6: Path, d7: Path, mixed_model: bool = True) -> di
     Holm over the seven comparators of a column for B's two p and C's p (``p_t_holm``, ``p_z_holm``,
     ``p_holm``)."""
     record: dict[str, Any] = {"results": []}
-    for col in nesting_columns(d1_folder, d6, d7):
+    for col in nesting_columns(d1_folder, d6):
         units, mouse = pd.Series(col["units"]), pd.Series(col["mouse"])
         rows = []
         for m in COMPARED:
@@ -1252,24 +985,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--flags", type=Path, default=None,
                    help="astrid_repro.pairing's table of the cases the + terr. variants could not process "
                         "(left out of their scores, ASTRID paired); none: every case kept")
-    p = sub.add_parser("d7", help="D7's table from every recording's per-case scores")
-    p.add_argument("--root", type=Path, required=True, help="the recordings' folders (see d7_tables)")
-    p.add_argument("--baseline", choices=BASELINES, default="reported",
-                   help="the scoring whose folder is read (without_added: the paper's tables)")
-    p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--name", default="d7")
-    p.add_argument("--flags", type=Path, default=None,
-                   help="astrid_repro.pairing's table of the cases the + terr. variants could not process "
-                        "(left out of their scores, ASTRID paired); none: every case kept")
-    p = sub.add_parser("d7-split", help="D7's error split (Supplementary Equation S24)")
-    p.add_argument("--root", type=Path, required=True, help="the recordings' folders (see d7_tables)")
-    p.add_argument("--results", nargs="+", default=None,
-                   help="the peers' results folders, relative to each recording's folder (default compare/results)")
-    p.add_argument("--out", type=Path, required=True)
     p = sub.add_parser("nesting", help="the tests' units nested in mice (Supplementary Table S5)")
     p.add_argument("--d1", type=Path, required=True, help="stats d1's record (d1.json)")
     p.add_argument("--d6", type=Path, required=True, help="stats d6's record (the d6.json of its scoring)")
-    p.add_argument("--d7", type=Path, required=True, help="stats d7's record (d7.json)")
     p.add_argument("--no-mixed-model", action="store_true", help="leave out the mixed model (no statsmodels)")
     p.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
@@ -1309,23 +1027,11 @@ def main(argv: list[str] | None = None) -> int:
         write_json(a.out / f"{a.name}.json", record)
         text = d6_markdown(record, a.name)
         (a.out / f"{a.name}.md").write_text(text, encoding="utf-8")
-    elif a.command == "d7-split":
-        cases, record = d7_split_table(a.root, a.results)
-        a.out.mkdir(parents=True, exist_ok=True)
-        cases.to_csv(a.out / "d7_split_cases.csv", index=False)
-        write_json(a.out / "d7_split.json", record)
-        text = d7_split_markdown(record)
-        (a.out / "d7_split.md").write_text(text, encoding="utf-8")
-    elif a.command == "nesting":
-        record = nesting(a.d1, a.d6, a.d7, mixed_model=not a.no_mixed_model)
+    else:                                              # nesting
+        record = nesting(a.d1, a.d6, mixed_model=not a.no_mixed_model)
         write_json(a.out / "nesting.json", record)
         text = nesting_markdown(record)
         (a.out / "nesting.md").write_text(text, encoding="utf-8")
-    else:
-        record = d7(a.root, a.baseline, pairing.load(a.flags) if a.flags else None)
-        write_json(a.out / f"{a.name}.json", record)
-        text = d7_markdown(record)
-        (a.out / f"{a.name}.md").write_text(text, encoding="utf-8")
     print(text)
     return 0
 

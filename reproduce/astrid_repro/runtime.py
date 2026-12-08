@@ -3,17 +3,17 @@ times: the times are those of the paper's runs (Supplementary Section 4.7: every
 the movie from disk not counted except within CNMF's timer, on the hardware described there), given as input files.
 
 **Input files** (``--times``, one folder):
-- ``runtime_units.csv``, one row per dataset, unit and method: ``dataset`` (D1-D7), ``unit_kind`` (``location``,
-  ``video``, ``cell`` or ``recording``), ``unit``, ``method`` (``demix`` for ASTRID, ``tuncat``, ``fissa``,
+- ``runtime_units.csv``, one row per dataset, unit and method: ``dataset`` (D1-D6), ``unit_kind`` (``location``,
+  ``video`` or ``cell``), ``unit``, ``method`` (``demix`` for ASTRID, ``tuncat``, ``fissa``,
   ``cnmf``, ``tuncat_astro`` and ``cnmf_astro`` (+ territory), ``suite2p``) and ``seconds``, the unit's time per
-  video: a video's time on D2, D4 and D5 and a recording's on D7, the mean over its recordings for a cell (D3)
+  video: a video's time on D2, D4 and D5, the mean over its recordings for a cell (D3)
   and an imaging location (D1, D6). Each method of a dataset has a time for every unit of the dataset.
 - ``runtime_videos.csv``, one row per video timed: ``dataset``, ``video`` and ``rois``, its number of ROIs.
 
 **The table**, per dataset: the units, the videos timed and their ROIs (the median and range); per method the
 mean ± SD (ddof 1) over the units; for each other method, ASTRID minus it over the units, the units where ASTRID is
 faster, and the p of a two-sided paired Wilcoxon signed-rank test (``metrics.wilcoxon_p``), Holm-corrected over the
-dataset's other methods (``metrics.holm``: five and Suite2p on D1, D6 and D7, three and Suite2p on D2-D5); and
+dataset's other methods (``metrics.holm``: five and Suite2p on D1 and D6, three and Suite2p on D2-D5); and
 the fastest method (the lowest mean). Writes ``runtime.json`` and ``runtime.md``.
 
     python -m astrid_repro.runtime --times <folder> --out <tables>
@@ -32,7 +32,7 @@ import pandas as pd
 
 from astrid_repro.metrics import holm, wilcoxon_p
 
-DATASETS = ("D1", "D2", "D3", "D4", "D5", "D6", "D7")
+DATASETS = ("D1", "D2", "D3", "D4", "D5", "D6")
 METHODS = ("demix", "tuncat", "fissa", "cnmf", "tuncat_astro", "cnmf_astro", "suite2p")   # the table's order
 OURS = "demix"
 NAMES = {"demix": "ASTRID (ours)", "tuncat": "TUnCaT", "fissa": "FISSA", "cnmf": "CNMF",

@@ -1,4 +1,4 @@
-"""The statistics and tables of D1, D6, D7 and the ablations (``reproduce/astrid_repro/stats.py``) on small
+"""The statistics and tables of D1, D6 and the ablations (``reproduce/astrid_repro/stats.py``) on small
 synthetic score tables: each unit's median, the paired tests, Holm's families, the failure rules and the
 commands."""
 
@@ -255,73 +255,6 @@ def test_d6_tables() -> None:
     assert "2 mice" not in stats.d6_markdown(rec) and "3 mice" in stats.d6_markdown(rec)
 
 
-def d7_recording(root: Path, name: str, seed: int, scored: bool = True, folder: str = "scores") -> None:
-    """A D7 recording folder (``stats.d7_tables``' layout): two injected sites and one leakage target (with its
-    x0 case, not scored) at the six amplitudes, scored in ``folder``."""
-    rng = np.random.default_rng(seed)
-    d = root / name
-    (d / "compare").mkdir(parents=True, exist_ok=True)
-    (d / folder).mkdir()
-    index = [{"spec": f"inj0{j}-astro-x{s:g}", "base": f"inj0{j}-astro", "test": "injection", "scale": float(s),
-              "site": "astro" if j == 0 else "control"} for j in range(2) for s in LEVELS]
-    index += [{"spec": f"M-007-astro-x{s:g}", "base": "M-007", "test": "leakage", "scale": float(s), "site": ""}
-              for s in (0.0, *LEVELS)]
-    (d / "compare" / "index.json").write_text(json.dumps(index))
-    inj, leak = [], []
-    for c in index[:12]:
-        for m in stats.METHODS:
-            err = 0.3 + WORSE[m] + rng.normal(0, 0.02)
-            inj.append({"case": c["spec"], "site": c["site"], "scale": c["scale"], "method": m, "corr": 0.9,
-                        "gain": 1.0, "err_raw": err, "err_2hz": err, "err_05hz": err, "sbr": 2 * c["scale"]})
-    for s in LEVELS:
-        for m in stats.METHODS:
-            leak.append({"target": "M-007", "scale": s, "method": m, "leak": 0.2 + WORSE[m], "leak_05hz": 0.1,
-                         "kept_corr": 0.9, "arr": s})
-    inj_t, leak_t = pd.DataFrame(inj), pd.DataFrame(leak)
-    if seed == 0:                       # failures: CNMF missing on one case, FISSA's NaN correlation, a NaN leak
-        inj_t = inj_t[~((inj_t.case == "inj00-astro-x1") & (inj_t.method == "cnmf"))].copy()
-        inj_t.loc[(inj_t.case == "inj01-astro-x1") & (inj_t.method == "fissa"), "corr"] = np.nan
-        leak_t.loc[(leak_t.scale == 1.0) & (leak_t.method == "tuncat"), "leak"] = np.nan
-    inj_t.to_csv(d / folder / "injection_scores.csv", index=False)
-    leak_t.to_csv(d / folder / "leakage_scores.csv", index=False)
-    if scored:
-        (d / folder / "summary.txt").write_text("scored\n")
-
-
-def test_d7_failure_rule_units_and_locations(tmp_path: Path) -> None:
-    for name, seed in (("loc1_data1", 0), ("loc1_data2", 1), ("loc2_data1", 2), ("loc2_data3", 3)):
-        d7_recording(tmp_path, name, seed)
-    d7_recording(tmp_path, "loc2_data9", 9, scored=False)                  # no summary.txt: not counted
-    rec = stats.d7(tmp_path)
-    assert rec["recordings"] == 4 and rec["unit"] == "recording" and rec["baseline"] == "reported"
-    col = rec["primary"]["error x1"]
-    assert col["units"] == ["loc1/data1", "loc1/data2", "loc2/data1", "loc2/data3"]
-    assert col["location"] == ["loc1", "loc1", "loc2", "loc2"] and col["cases"] == [2] * 4
-    assert col["ratio"] == {"name": "sbr", "cases": 8, "median": 2.0, "q25": 2.0, "q75": 2.0}
-    s = pd.read_csv(tmp_path / "loc1_data1" / "scores" / "injection_scores.csv").set_index(["case", "method"])
-    roi = s.loc[("inj00-astro-x1", "roi"), "err_05hz"]
-    other = s.loc[("inj01-astro-x1", "cnmf"), "err_05hz"]
-    assert col["scores"]["cnmf"][0] == np.median([roi, other])               # the missing row: the raw ROI's
-    assert rec["failures"]["injection"]["cnmf"] == 1 and rec["failures"]["injection"]["fissa"] == 1
-    assert rec["failures"]["leakage"]["tuncat"] == 1 and rec["failures"]["leakage"]["cases"] == 4 * 6
-    assert rec["primary"]["leakage x1"]["scores"]["tuncat"][0] == 1.0       # a failed leakage scores 1
-    assert rec["primary"]["leakage x1"]["ratio"]["median"] == 1.0           # arr
-    assert set(rec["locations"]["error curve"]) == {"loc1", "loc2"}
-    assert rec["locations"]["error x1"]["loc1"]["n"] == 2
-    raw = {m: col["stats"][m]["p"] for m in stats.COMPARED}
-    assert {m: col["stats"][m]["p_holm"] for m in stats.COMPARED} == metrics.holm(raw)
-    assert rec["failures"]["injection"]["cases"] == 4 * 12                  # 4 recordings x 12 injected cases
-    assert {"error, astrocyte sites curve", "error, control sites x5", "gain deviation curve"} <= set(rec["secondary"])
-    text = stats.d7_markdown(rec)
-    assert "Failures (injection, 48 cases" in text and "imaging locations apart" in text
-    for name, seed in (("loc1_data1", 0), ("loc2_data1", 2)):              # another scoring, its own folder
-        d7_recording(tmp_path, name, seed + 10, folder="scores_without_added")
-    other = stats.d7(tmp_path, "without_added")
-    assert other["recordings"] == 2 and other["baseline"] == "without_added"
-    with pytest.raises(ValueError, match="baseline"):
-        stats.d7(tmp_path, "equal")
-
-
 def test_commands(tmp_path: Path) -> None:
     tables = d1_tables()
     scores = tmp_path / "pooled"
@@ -342,32 +275,11 @@ def test_commands(tmp_path: Path) -> None:
     assert json.loads((out / "ablation_stats.json").read_text())["leakage curve"]["stats"]["I"]["p"] == 1.0
     run = d6_recording(tmp_path / "d6", "rec1", "A_loc01")
     assert stats.main(["d6-scores", "--run", str(run)]) == 0 and (run / "scores.csv").exists()
-    for k in range(3):
-        d7_recording(tmp_path / "d7", f"loc1_data{k}", k + 1)
-        d7_recording(tmp_path / "d7", f"loc1_data{k}", k + 4, folder="scores_without_added")
-    assert stats.main(["d7", "--root", str(tmp_path / "d7"), "--out", str(out)]) == 0
-    assert json.loads((out / "d7.json").read_text())["recordings"] == 3
-    assert stats.main(["d7", "--root", str(tmp_path / "d7"), "--baseline", "without_added", "--out", str(out),
-                       "--name", "d7_wa"]) == 0
-    assert json.loads((out / "d7_wa.json").read_text())["baseline"] == "without_added"
 
 
-def test_error_split_parts_add_up() -> None:
-    rng = np.random.default_rng(5)
-    t = np.arange(600) / 20.0
-    q = np.sin(2 * np.pi * 0.1 * t) + 0.3 * np.sin(2 * np.pi * 0.03 * t)
-    y = 0.8 * q + 0.2 * np.sin(2 * np.pi * 0.2 * t) + rng.normal(0, 0.1, t.size)
-    s = stats.error_split(y, q, 20.0)
-    assert s["err05"] ** 2 == pytest.approx(s["gain_part"] + s["resid_part"], rel=1e-12)
-    assert s["err05"] == metrics.error(y, q, 20.0) and 0.7 < s["g05"] < 0.9
-    assert s["g_raw"] == pytest.approx(metrics.gain(y, q), rel=1e-12)
-    exact = stats.error_split(2 * q, q, 20.0)
-    assert exact["g05"] == pytest.approx(2.0) and exact["resid_part"] == pytest.approx(0.0, abs=1e-20)
-
-
-def nesting_records(folder: Path, seed: int = 6) -> tuple[Path, Path, Path]:
-    """Small records of stats d1, d6 and d7: D1 with 4 mice of 3 locations, ASTRID lower than every method in
-    three mice; D6 with 2 mice; D7 with 2 locations."""
+def nesting_records(folder: Path, seed: int = 6) -> tuple[Path, Path]:
+    """Small records of stats d1 and d6: D1 with 4 mice of 3 locations, ASTRID lower than every method in three
+    mice; D6 with 2 mice."""
     rng = np.random.default_rng(seed)
     locs = [f"{m}_loc{k}" for m in ("A", "B", "C", "D") for k in range(3)]
     ours = rng.uniform(0.3, 0.5, len(locs))
@@ -381,19 +293,15 @@ def nesting_records(folder: Path, seed: int = 6) -> tuple[Path, Path, Path]:
            "scores": {m: (ours[:6] if m == "demix" else worse[m][:6]).tolist() for m in ("demix", *stats.COMPARED)},
            "stats": {m: {"p_holm": 0.03} for m in stats.COMPARED}}
     stats.write_json(folder / "d6.json", {"columns": {"leakage in territory": six}})
-    seven = {"units": [f"L{i % 2}/r{i}" for i in range(6)], "location": [f"L{i % 2}" for i in range(6)],
-             "scores": six["scores"], "stats": six["stats"]}
-    stats.write_json(folder / "d7.json", {"unit": "recording", "primary": {c: seven for c in stats.NEST_GRID_COLUMNS}})
-    return folder / "d1.json", folder / "d6.json", folder / "d7.json"
+    return folder / "d1.json", folder / "d6.json"
 
 
 def test_nesting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stats, "NEST_BOOT", 300)                        # fewer resamples, for speed
-    d1, d6, d7 = nesting_records(tmp_path)
-    rec = stats.nesting(d1, d6, d7, mixed_model=False)
+    d1, d6 = nesting_records(tmp_path)
+    rec = stats.nesting(d1, d6, mixed_model=False)
     assert [(r["dataset"], r["column"]) for r in rec["results"]] == [
-        ("D1", "error curve"), ("D1", "leakage curve"), ("D6", "leakage in territory"), ("D7", "error curve"),
-        ("D7", "leakage curve")]
+        ("D1", "error curve"), ("D1", "leakage curve"), ("D6", "leakage in territory")]
     first = rec["results"][0]
     assert first["units_per_mouse"] == {"A": 3, "B": 3, "C": 3, "D": 3}
     row = next(r for r in first["rows"] if r["comparison"] == "fissa")
@@ -406,9 +314,8 @@ def test_nesting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         stats.nesting_bootstrap(pd.Series([-1.0, -2.0, 1.0]), pd.Series(["a", "a", "b"]))   # seeded
     raw = {r["comparison"]: r["C"]["p"] for r in first["rows"]}
     assert {r["comparison"]: r["C"]["p_holm"] for r in first["rows"]} == metrics.holm(raw)
-    assert "B" not in row and "C" not in rec["results"][2]["rows"][0] and "C" not in rec["results"][3]["rows"][0]
-    assert rec["results"][3]["units_per_mouse"] == {"L0": 3, "L1": 3}       # D7: the location as the mouse
-    assert stats.main(["nesting", "--d1", str(d1), "--d6", str(d6), "--d7", str(d7), "--no-mixed-model",
+    assert "B" not in row and "C" not in rec["results"][2]["rows"][0]
+    assert stats.main(["nesting", "--d1", str(d1), "--d6", str(d6), "--no-mixed-model",
                        "--out", str(tmp_path / "out")]) == 0
 
 
@@ -449,23 +356,20 @@ def test_pairing_collect_keys_and_mask(tmp_path: Path) -> None:
     peer_results(d1 / "compare" / "results", {
         "inj00-astro-x1": (True, True), "inj00-astro-x2": (True, True),      # a base flagged for both
         "inj01-ctrl-x1": (False, False), "M-007-astro-x0": (True, False), "M-007-astro-x1": (True, False)})
-    peer_results(tmp_path / "d7" / "loc1_data2" / "compare" / "results", {"M-003-astro-x1": (False, True)})
     run6 = tmp_path / "d6" / "B_loc03_rec9"
     run6.mkdir(parents=True)
     (run6 / "run.json").write_text(json.dumps({"location": "B_loc03", "recording": "rec9"}))
     peer_results(run6 / "M" / "peers", {"M-002": (True, False), "M-005": (False, False)})
     peer_results(run6 / "R" / "peers", {"M-002": (False, False), "M-005": (False, True)})
-    t = pairing.collect(tmp_path / "d1", tmp_path / "d7", tmp_path / "d6")
+    t = pairing.collect(tmp_path / "d1", tmp_path / "d6")
     got = {(r.dataset, r.movie, r.location, r.recording, r.base, r.method, r.cases) for r in t.itertuples()}
     assert got == {("D1", "", "locA", "r1", "inj00-astro", "tuncat_astro", 2),
                    ("D1", "", "locA", "r1", "inj00-astro", "cnmf_astro", 2),
                    ("D1", "", "locA", "r1", "M-007", "tuncat_astro", 2),
-                   ("D7", "", "loc1", "loc1/data2", "M-003", "cnmf_astro", 1),
                    ("D6", "M", "B_loc03", "rec9", "M-002", "tuncat_astro", 1),
                    ("D6", "R", "B_loc03", "rec9", "M-005", "cnmf_astro", 1)}
     f = tmp_path / "flags.csv"
-    assert pairing.main(["--d1", str(tmp_path / "d1"), "--d6", str(tmp_path / "d6"), "--d7", str(tmp_path / "d7"),
-                         "--out", str(f)]) == 0
+    assert pairing.main(["--d1", str(tmp_path / "d1"), "--d6", str(tmp_path / "d6"), "--out", str(f)]) == 0
     back = pairing.load(f)
     assert pairing.keys(back, "D1", "tuncat_astro") == {("locA", "r1", "inj00-astro"), ("locA", "r1", "M-007")}
     assert pairing.keys(back, "D6", "cnmf_astro", movie="M") == set()
@@ -528,29 +432,6 @@ def test_d1_pairing() -> None:
     assert "ASTRID on its cases" in stats.d1_markdown(rec) and "(of 47)" in stats.d1_markdown(rec)
 
 
-def test_d7_pairing_is_not_a_failure(tmp_path: Path) -> None:
-    for name, seed in (("loc1_data1", 0), ("loc1_data2", 1), ("loc2_data1", 2), ("loc2_data3", 3)):
-        d7_recording(tmp_path, name, seed)
-    plain = stats.d7(tmp_path)
-    flags = flags_table([("D7", "", "loc1", "loc1/data2", "inj00-astro", "cnmf_astro"),
-                         ("D7", "", "loc1", "loc1/data2", "M-007", "cnmf_astro")])
-    rec = stats.d7(tmp_path, flags=flags)
-    assert rec["failures"]["injection"]["left_out"] == {"tuncat_astro": 0, "cnmf_astro": 6}
-    assert rec["failures"]["leakage"]["left_out"]["cnmf_astro"] == 6
-    assert rec["failures"]["injection"]["cnmf"] == plain["failures"]["injection"]["cnmf"]
-    assert rec["failures"]["injection"]["cnmf_astro"] == 0
-    c = rec["primary"]["error x1"]
-    assert c["paired"]["cnmf_astro"]["units"] == 4 and c["left_out"] == {"cnmf_astro": 1}
-    s = pd.read_csv(tmp_path / "loc1_data2" / "scores" / "injection_scores.csv").set_index(["case", "method"])
-    assert c["scores"]["cnmf_astro"][1] == s.loc[("inj01-astro-x1", "cnmf_astro"), "err_05hz"]   # the other site
-    assert c["paired"]["cnmf_astro"]["ours"][1] == s.loc[("inj01-astro-x1", "demix"), "err_05hz"]
-    lk = rec["primary"]["leakage x1"]
-    assert np.isnan(lk["scores"]["cnmf_astro"][1]) and lk["stats"]["cnmf_astro"]["n"] == 3   # no case left there
-    assert "cnmf_astro" in rec["locations"]["leakage x1"]["loc1"]["ours_mean"]
-    assert "Left out (injection" in stats.d7_markdown(rec)
-    assert "left_out" not in plain["failures"]["injection"]
-
-
 def test_d6_pairing() -> None:
     parts = d6_score_rows()
     plain = stats.d6_tables(parts)
@@ -577,7 +458,7 @@ def test_d6_pairing() -> None:
 
 def test_nesting_pairs_astrid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stats, "NEST_BOOT", 50)
-    d1, d6, d7 = nesting_records(tmp_path)
+    d1, d6 = nesting_records(tmp_path)
     rec1 = json.loads(d1.read_text())
     col = rec1["primary"]["error curve"]
     units = col["units"]
@@ -586,7 +467,7 @@ def test_nesting_pairs_astrid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     for c in rec1["primary"].values():
         c["paired"] = {"tuncat_astro": {"ours": ours, "ours_mean": float(np.nanmean(ours)), "units": len(units) - 1}}
     stats.write_json(d1, rec1)
-    rec = stats.nesting(d1, d6, d7, mixed_model=False)
+    rec = stats.nesting(d1, d6, mixed_model=False)
     row = next(r for r in rec["results"][0]["rows"] if r["comparison"] == "tuncat_astro")
     d = np.asarray(ours[1:]) - np.asarray(col["scores"]["tuncat_astro"][1:])
     assert row["n"] == len(units) - 1 and row["mean_d"] == pytest.approx(d.mean())
@@ -599,7 +480,7 @@ def test_nesting_pairs_astrid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     for c in rec1["primary"].values():                                    # a whole mouse without the variant
         c["paired"]["tuncat_astro"]["ours"] = [float("nan")] * 3 + ours[3:]
     stats.write_json(d1, rec1)
-    rec = stats.nesting(d1, d6, d7, mixed_model=False)
+    rec = stats.nesting(d1, d6, mixed_model=False)
     row = next(r for r in rec["results"][0]["rows"] if r["comparison"] == "tuncat_astro")
     assert "A" not in row["A"]["per_mouse"] and row["n"] == len(units) - 3
     assert "| none |" in stats.nesting_markdown(rec)

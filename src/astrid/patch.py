@@ -87,7 +87,7 @@ class BaselineRule:
     """How each pixel's baseline F0 is computed before fitting (``baseline``). The default is the paper's:
     the 10th percentile of its 1-s means in a moving 60-s window. ``window_s`` None: one percentile over the whole
     recording, along a straight line with a slope of ``trend_pct_per_s`` percent per second, negative for a
-    recording that dims (the rule of the paper's short one-photon recordings, D7, with 3-s bins)."""
+    recording that dims (for a short recording whose baseline drifts steadily)."""
     bin_s: float = 1.0
     window_s: float | None = BASELINE_S
     percentile: float = BASELINE_Q

@@ -25,8 +25,7 @@ Setting                Default  Meaning (paper section)
 ``baseline_percentile`` 10      bins of ``baseline_bin_s``, moving over ``baseline_window_s``); with
                                 ``baseline_window_s`` None, one percentile over the whole recording,
 ``trend_pct_per_s``    0        along a line whose slope is ``trend_pct_per_s`` percent per second
-                                (negative for a recording that dims; the paper's one-photon D7: 3-s
-                                bins, no window, its locations' bleaching rates, -0.139 and -0.073)
+                                (negative for a recording that dims)
 =====================  =======  =========================================================================
 
 The fixed geometry (margins, the number and size of astrocyte regions, the noise band) is in ``astrid.patch``.
