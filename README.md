@@ -236,7 +236,7 @@ the code that draws the data panels of its figures.
 
 - **From public data alone:** D2–D5 (the Allen Brain Observatory, CRCNS cai-1, NAOMi and one-photon datasets),
   from the public movies to every method's traces, the tables and the figures (the data panels of Fig. 4 and
-  Supplementary Fig. S7). For D3, the export every method read is built from the CRCNS download, with the
+  Supplementary Fig. S6). For D3, the export every method read is built from the CRCNS download, with the
   ROI of each cell from `reproduce/cai1_rois`, drawn by hand once, blind to all methods (the dataset ships
   none).
 - **With the recordings of D1 and D6:** these datasets were recorded in the laboratory of Axel Nimmerjahn

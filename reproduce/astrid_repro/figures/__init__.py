@@ -7,10 +7,10 @@ and page layout are not part of this code. The example of each example panel is 
 docstring and in the Supplementary Section "Example panels".
 
 - ``cai1``: Figure 4 (B and C), D3 (``python -m astrid_repro.figures cai1``);
-- ``public``: Supplementary Figure S7, D2, D4 and D5 (``python -m astrid_repro.figures public``), with TUnCaT's
+- ``public``: Supplementary Figure S6, D2, D4 and D5 (``python -m astrid_repro.figures public``), with TUnCaT's
   evaluation (GPL-2, ``reproduce/tuncat_eval``) handed in at run time for the example panels;
 - ``common``: the methods' names, colors and order, the marks of the tests, the plot of the scores.
 
-The panels of D1 and D6 and of the simulations (Figures 1-3, Supplementary Figures S2-S6) are not part of
+The panels of D1 and D6 and of the simulations (Figures 1-3, Supplementary Figures S2-S5) are not part of
 this code yet.
 """

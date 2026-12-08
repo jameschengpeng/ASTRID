@@ -32,9 +32,9 @@ A port or a change of GPL-2 code keeps its license, so these folders are kept ap
 | `astrid_repro/cai1_export.py`, `cai1_rois/` | D3: the export every method read, built from the CRCNS download (the frames placed on the processed traces' grid, rigid registration, 4 × 4 binning, the scored frames, the spike-predicted calcium), with the ROI of each cell, drawn by hand once, blind to all methods |
 | `astrid_repro/stats.py` | the tables of D1 (ASTRID against seven methods at each of the six amplitudes and over them), the ablations, D6 (its per-recording scoring and table), the check of the units nested in mice |
 | `astrid_repro/pairing.py` | the cases that TUnCaT + terr. and CNMF + terr. could not process, read from their results, which the tables leave out of their scores with ASTRID's scores paired on the same cases |
-| `astrid_repro/runtime.py` | the runtime table (Supplementary Table S13), rebuilt from documented files of the per-unit times of the paper's runs; it measures nothing |
+| `astrid_repro/runtime.py` | the runtime table (Supplementary Table S11), rebuilt from documented files of the per-unit times of the paper's runs; it measures nothing |
 | `astrid_repro/public_data.py`, `ring.py`, `cv.py`, `tables_public.py` | D2–D5: the readers of the public data and of their ground truth, the ring subtraction, the leave-one-out cross-validation over settings and detection thresholds, the tables |
-| `astrid_repro/figures/` | the data panels of the paper's figures, drawn from the outputs above: Figure 4 (`cai1.py`, panels B and C) and Supplementary Figure S7 (`public.py`, D2, D4 and D5), with the rules that chose their examples (section "Figures" below) |
+| `astrid_repro/figures/` | the data panels of the paper's figures, drawn from the outputs above: Figure 4 (`cai1.py`, panels B and C) and Supplementary Figure S6 (`public.py`, D2, D4 and D5), with the rules that chose their examples (section "Figures" below) |
 | `tuncat_peers/` (**GPL-2**) | FISSA, TUnCaT and CNMF on D2, D4 and D5 with the scripts of TUnCaT's paper-reproduction archive, staged with the paper's changes (CNMF at its published setting, one background component and AR(1), or at any setting of its cross-validation grid), and the record of those changes |
 | `tuncat_eval/` (**GPL-2**) | the F1 scorer of D2, D4 and D5: TUnCaT's transient detection and matching, the ground-truth transients of the NAOMi videos, the template filtering, the rule for CNMF results with removed components, and the same scoring ROI by ROI for the figures (`evaluation.view`) |
 | `../aqua2_settings/` | the AQuA2 settings that made the astrocyte territory of D1 and D6 |
@@ -48,7 +48,7 @@ A port or a change of GPL-2 code keeps its license, so these folders are kept ap
   scores bit for bit, on a recording of each. At the six amplitudes, the builder of D1 gives the cases and
   choices of the paper's runs on every recording.
 - The ROI detection gives the ROIs of the paper's D1 run.
-- The figure code draws the data panels of Figure 4 and Supplementary Figure S7 with the values of the paper's
+- The figure code draws the data panels of Figure 4 and Supplementary Figure S6 with the values of the paper's
   figures: every point, line, image, outline, band and text the paper's panels draw, compared one by one, and
   the examples, windows and scores that their legends print.
 - Not part of this code: the check of CNMF's settings on D1 (Supplementary Table S4), an in-sample sensitivity
@@ -202,7 +202,7 @@ were left out of the input of every method.
      at each amplitude, with each amplitude's median difficulty ratio. The ablations I, II and III run each
      recording again with `d1 run --variant I|II|III --cases <run>/compare` into a root of their own, pooled with
      `d1 pool` (ASTRID's rows only are used, the same under both scorings); then `stats ablations --full <scores>
-     --variant I=<scores I> II=<scores II> III=<scores III> --out <tables>` (Supplementary Table S11).
+     --variant I=<scores I> II=<scores II> III=<scores III> --out <tables>` (Supplementary Table S9).
    - **D6:** the leakage of the real astrocyte channel. `d6 run` makes the one-color movie M (both channels)
      and the neuronal movie R from the two channels, fits and exports the cases on each (`<run>/M`, `<run>/R`),
      and the peers run on both exports. The scores are the leakage from M against R, below 5 Hz and below
@@ -254,7 +254,7 @@ were left out of the input of every method.
    `stats nesting --d1 <stats d1's d1.json> --d6 <d6.json> --out <tables>` (the mixed model needs statsmodels,
    the extra `nesting`; the paper's check takes the records of the paper's tables: D1's `--baseline
    without_added`, D6's `--baseline equal`).
-   The runtime table (Supplementary Table S13) is rebuilt from the times of the paper's runs, per dataset, unit and
+   The runtime table (Supplementary Table S11) is rebuilt from the times of the paper's runs, per dataset, unit and
    method, with the same tests: `python -m astrid_repro.runtime --times <folder> --out <tables>` (the input files
    are in its docstring). It does not time the methods.
 6. **Figures**: below.
@@ -293,7 +293,7 @@ Run from this folder:
 # cv_cai1.json draws the first scoring
 python -m astrid_repro.figures cai1 --table <tables>/cv_cai1_equal_baseline.json --export <D3 export> \
     --ours <root> [...] --peers <folder> --cnmf-grid <grid> --suite2p <root> --out <figures>
-# Supplementary Figure S7, one row per dataset: D2 (ABO: A, B), D4 (NAOMi: C, D), D5 (1p: E, F)
+# Supplementary Figure S6, one row per dataset: D2 (ABO: A, B), D4 (NAOMi: C, D), D5 (1p: E, F)
 python -m astrid_repro.figures public --dataset ABO --table <tables>/cv_ABO.json --archive <TUnCaT archive> \
     --ours <root> [...] --peers <root> [...] --cnmf-grid <grid> --suite2p <root> \
     --evaluator tuncat_eval.evaluation:view --cnmf-fill tuncat_eval.evaluation:cnmf_fill --out <figures>
@@ -305,15 +305,15 @@ The tables are those `tables_public` writes; the other paths are those given to 
 |---|---|---|
 | Fig. 4B | D3: the example recording's mean image and ROI, and each method's standardized trace over the predicted calcium, with the spikes and how typical the example is (the cells on which ASTRID's correlation is higher than each other method's) | `cai1.example`, `cai1.draw_image`, `cai1.draw_traces`, `cai1.typicality` |
 | Fig. 4C | D3: each method's correlation with the spike-predicted calcium per cell, GCaMP6f and GCaMP6s cells marked, the Holm-corrected marks | `cai1.draw_scores` |
-| Supp. Fig. S7A, C, E | D2, D4, D5: the example video's mean image and ROI masks, and the example ROI's trace as the evaluation sees it, with the labeled or simulated transients and each method's detections | `public.example`, `public.draw_image`, `public.draw_traces` |
-| Supp. Fig. S7B, D, F | D2, D4, D5: each method's F1 per video, the Holm-corrected marks | `public.draw_scores` |
-| Figs. 1-3 and 4A; Supp. Figs. S1-S6 | the pipeline, the benchmark's design, the design of D3's test, D1, D6, and the simulations of Supp. Fig. S6 | not part of this code (made with the authors' in-house analysis code, available from James Cheng Peng on request) |
+| Supp. Fig. S6A, C, E | D2, D4, D5: the example video's mean image and ROI masks, and the example ROI's trace as the evaluation sees it, with the labeled or simulated transients and each method's detections | `public.example`, `public.draw_image`, `public.draw_traces` |
+| Supp. Fig. S6B, D, F | D2, D4, D5: each method's F1 per video, the Holm-corrected marks | `public.draw_scores` |
+| Figs. 1-3 and 4A; Supp. Figs. S1-S5 | the pipeline, the benchmark's design, the design of D3's test, D1, D6, and the simulations of Supp. Fig. S5 | not part of this code (made with the authors' in-house analysis code, available from James Cheng Peng on request) |
 
 **Example rules** (Supplementary Section "Example panels"; each module's docstring gives the rule in full):
 
 - Fig. 4B: the cell on which ASTRID's correlation is furthest above the best other method's, its recording on
   which ASTRID is furthest ahead, and the 30 s within the electrophysiology where the methods' standardized
   traces differ most.
-- Supp. Fig. S7A, C, E: the video with ASTRID's median F1; among its ROIs with at least 8 labeled or simulated
+- Supp. Fig. S6A, C, E: the video with ASTRID's median F1; among its ROIs with at least 8 labeled or simulated
   transients and an ASTRID F1 of at least 0.5, the ROI on which ASTRID's F1 is furthest above the best other
   method's; the 120 s (or the whole recording) with the most transients on which the methods disagree.
