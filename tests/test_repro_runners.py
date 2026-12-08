@@ -397,6 +397,25 @@ class FakeCNMF:
         self.estimates = type("Estimates", (), {"A": A, "C": A.T @ Yr, "YrA": np.zeros((len(keep), T))})()
 
 
+def test_cnmf_target_without_a_background_pixel() -> None:
+    """Seeds that cover every pixel of the crop leave CaImAn no pixel for its background (its fit then fails),
+    so there is no fit: a NaN trace and -2 for the target's component; one free pixel is enough for a fit."""
+    class Refuse:
+        def CNMF(self, **kw: Any) -> None:                            # noqa: N802 (CaImAn's name)
+            raise AssertionError("CNMF must not be fitted without a background pixel")
+    rng = np.random.default_rng(6)
+    movie = rng.normal(size=(40, 6, 5)).astype(np.float32)
+    seeds = np.zeros((3, 6, 5), dtype=bool)
+    seeds[0, 1:4, 2:4] = True                                         # the target
+    seeds[1, :, :3] = seeds[2, :, 2:] = True                          # two atoms over the whole crop
+    trace, info = peers.cnmf_target(movie, seeds, cnmf_mod=Refuse())
+    assert np.isnan(trace).all() and trace.shape == (40,) and info.tolist() == [3, 0, -2, 0.0, 0.0]
+    seeds[2, 5, 4] = False                                            # one pixel free: CaImAn is fitted
+    FakeCNMF.drop, FakeCNMF.widen, FakeCNMF.calls = (), {}, []
+    trace, info = peers.cnmf_target(movie, seeds, cnmf_mod=type("M", (), {"CNMF": FakeCNMF}))
+    assert np.isfinite(trace).all() and info[2] == 0 and len(FakeCNMF.calls) == 1
+
+
 def test_cnmf_target_units_settings_and_matching() -> None:
     """The target's trace in the ROI's raw units, the seeds in CaImAn's layout with the paper's settings; a
     removed neighbour leaves the target matched, a removed target gives a zero trace; an atom lying over the
