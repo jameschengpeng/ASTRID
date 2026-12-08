@@ -16,7 +16,7 @@ pd = pytest.importorskip("pandas")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "reproduce"))
-from astrid_repro import metrics, stats  # noqa: E402
+from astrid_repro import metrics, pairing, peers, stats  # noqa: E402
 
 METHODS = ("demix", "tuncat", "tuncat_astro", "fissa", "cnmf", "cnmf_astro", "ring", "suite2p", "roi")
 WORSE = {"demix": 0.0, "tuncat": 0.02, "tuncat_astro": 0.1, "fissa": 0.2, "cnmf": 0.3, "cnmf_astro": 0.25,
@@ -419,3 +419,187 @@ def test_nesting_mixed_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     b = rec["results"][0]["rows"][0]["B"]
     assert b["df_t"] == 3 and {"p_t_holm", "p_z_holm", "singular", "var_mouse"} <= set(b)
     assert b["intercept"] == pytest.approx(rec["results"][0]["rows"][0]["mean_d"], abs=0.05)
+
+
+# --------------------------------------------------------------- the cases a "+ terr." variant could not process
+
+def flags_table(rows: list[tuple[str, str, str, str, str, str]]) -> pd.DataFrame:
+    """A flags table (``pairing.COLUMNS``) from (dataset, movie, location, recording, base, method) rows."""
+    return pd.DataFrame([{"dataset": d, "movie": mv, "location": loc, "recording": rec, "base": b, "method": m,
+                          "reason": pairing.REASONS[m], "cases": 1} for d, mv, loc, rec, b, m in rows],
+                        columns=list(pairing.COLUMNS))
+
+
+def peer_results(folder: Path, cases: dict[str, tuple[bool, bool]]) -> None:
+    """A results folder of the peers (``peers.RESULT_KEYS``): per case whether TUnCaT + terr.'s target was stuck
+    and whether CNMF + terr. could not be fitted (a NaN trace and the flag), else a trace."""
+    folder.mkdir(parents=True)
+    for case, (stuck, no_fit) in cases.items():
+        info_t = np.zeros(len(peers.TUNCAT_INFO))
+        info_t[pairing.TUNCAT_STUCK] = float(stuck)
+        np.savez(folder / f"{case}.npz", tuncat_astro=np.full(50, np.nan) if stuck else np.ones(50),
+                 tuncat_astro_info=info_t, cnmf_astro=np.full(50, np.nan) if no_fit else np.ones(50),
+                 cnmf_astro_info=np.array([3.0, 0.0, -2.0 if no_fit else 0.0, 0.0, 0.0]))
+
+
+def test_pairing_collect_keys_and_mask(tmp_path: Path) -> None:
+    d1 = tmp_path / "d1" / "locA_r1"
+    d1.mkdir(parents=True)
+    (d1 / "run.json").write_text(json.dumps({"location": "locA", "recording": "r1"}))
+    peer_results(d1 / "compare" / "results", {
+        "inj00-astro-x1": (True, True), "inj00-astro-x2": (True, True),      # a base flagged for both
+        "inj01-ctrl-x1": (False, False), "M-007-astro-x0": (True, False), "M-007-astro-x1": (True, False)})
+    peer_results(tmp_path / "d7" / "loc1_data2" / "compare" / "results", {"M-003-astro-x1": (False, True)})
+    run6 = tmp_path / "d6" / "B_loc03_rec9"
+    run6.mkdir(parents=True)
+    (run6 / "run.json").write_text(json.dumps({"location": "B_loc03", "recording": "rec9"}))
+    peer_results(run6 / "M" / "peers", {"M-002": (True, False), "M-005": (False, False)})
+    peer_results(run6 / "R" / "peers", {"M-002": (False, False), "M-005": (False, True)})
+    t = pairing.collect(tmp_path / "d1", tmp_path / "d7", tmp_path / "d6")
+    got = {(r.dataset, r.movie, r.location, r.recording, r.base, r.method, r.cases) for r in t.itertuples()}
+    assert got == {("D1", "", "locA", "r1", "inj00-astro", "tuncat_astro", 2),
+                   ("D1", "", "locA", "r1", "inj00-astro", "cnmf_astro", 2),
+                   ("D1", "", "locA", "r1", "M-007", "tuncat_astro", 2),
+                   ("D7", "", "loc1", "loc1/data2", "M-003", "cnmf_astro", 1),
+                   ("D6", "M", "B_loc03", "rec9", "M-002", "tuncat_astro", 1),
+                   ("D6", "R", "B_loc03", "rec9", "M-005", "cnmf_astro", 1)}
+    f = tmp_path / "flags.csv"
+    assert pairing.main(["--d1", str(tmp_path / "d1"), "--d6", str(tmp_path / "d6"), "--d7", str(tmp_path / "d7"),
+                         "--out", str(f)]) == 0
+    back = pairing.load(f)
+    assert pairing.keys(back, "D1", "tuncat_astro") == {("locA", "r1", "inj00-astro"), ("locA", "r1", "M-007")}
+    assert pairing.keys(back, "D6", "cnmf_astro", movie="M") == set()
+    assert pairing.keys(back, "D6", "cnmf_astro", movie=None) == {("B_loc03", "rec9", "M-005")}  # either movie
+    inj = pd.DataFrame({"location": ["locA", "locA", "locA", "locB"], "recording": ["r1", "r1", "r2", "r1"],
+                        "case": ["inj00-astro-x1", "inj01-ctrl-x1", "inj00-astro-x1", "inj00-astro-x1"]})
+    got_mask = pairing.mask(inj, {("locA", "r1", "inj00-astro")}, case_col="case").tolist()
+    assert got_mask == [True, False, False, False]
+    assert pairing.load(None).empty
+    bad = tmp_path / "bad" / "locA_r2"                                   # a base flagged in one case of two
+    bad.mkdir(parents=True)
+    (bad / "run.json").write_text(json.dumps({"location": "locA", "recording": "r2"}))
+    peer_results(bad / "compare" / "results", {"inj00-astro-x1": (True, False), "inj00-astro-x2": (False, False)})
+    with pytest.raises(SystemExit, match="flagged in 1 of its 2"):
+        pairing.collect(tmp_path / "bad")
+    odd = tmp_path / "odd" / "results"                                   # flagged, yet with a trace
+    odd.mkdir(parents=True)
+    np.savez(odd / "inj00-astro-x1.npz", tuncat_astro=np.ones(5), tuncat_astro_info=np.ones(len(peers.TUNCAT_INFO)))
+    with pytest.raises(SystemExit, match="flagged yet has a trace"):
+        pairing.case_flags(odd)
+
+
+def test_d1_pairing() -> None:
+    tables = d1_tables()
+    plain = stats.d1(tables)
+    assert json.dumps(stats.d1(tables, flags_table([]))) == json.dumps(plain)      # no flags: every case kept
+    # TUnCaT + terr. leaves out one site of one recording; CNMF + terr. every site of location m1_loc01
+    rows = [("D1", "", "m0_loc00", "r1", "inj00-astro", "tuncat_astro"),
+            ("D1", "", "m0_loc00", "r1", "M-001", "tuncat_astro")]
+    rows += [("D1", "", "m1_loc01", r, f"inj{j:02d}-{'astro' if j % 2 == 0 else 'control'}", "cnmf_astro")
+             for r in ("r1", "r2") for j in range(3)]
+    rec = stats.d1(tables, flags_table(rows))
+    t = tables["injection"]
+    c, p = rec["primary"]["error x1"], plain["primary"]["error x1"]
+    out = (t.location == "m0_loc00") & (t.recording == "r1") & t.case.str.startswith("inj00-astro")
+    g = t[(t.scale == 1.0) & ~out]
+    loc = c["units"].index("m0_loc00")
+    theirs = g[(g.method == "tuncat_astro") & (g.location == "m0_loc00")].err_05hz.median()
+    ours = g[(g.method == "demix") & (g.location == "m0_loc00")].err_05hz.median()
+    assert c["scores"]["tuncat_astro"][loc] == theirs and c["paired"]["tuncat_astro"]["ours"][loc] == ours
+    assert c["scores"]["demix"] == p["scores"]["demix"]                   # ASTRID's own scores keep every case
+    assert c["left_out"] == {"tuncat_astro": 1, "cnmf_astro": 6}          # one site at x1; three sites x two
+    for m in ("tuncat", "fissa", "cnmf", "ring", "suite2p", "roi"):       # every other method: unchanged
+        assert c["scores"][m] == p["scores"][m] and (m == "roi" or c["stats"][m]["p"] == p["stats"][m]["p"])
+    d = np.asarray(c["paired"]["tuncat_astro"]["ours"]) - np.asarray(c["scores"]["tuncat_astro"])
+    assert c["stats"]["tuncat_astro"]["p"] == wilcoxon(d).pvalue and c["stats"]["tuncat_astro"]["n"] == 8
+    gone = c["units"].index("m1_loc01")                                   # no CNMF + terr. case left there
+    assert np.isnan(c["scores"]["cnmf_astro"][gone]) and np.isnan(c["paired"]["cnmf_astro"]["ours"][gone])
+    assert c["stats"]["cnmf_astro"]["n"] == 7 and c["paired"]["cnmf_astro"]["units"] == 7
+    assert c["mean"]["cnmf_astro"] == pytest.approx(np.nanmean(c["scores"]["cnmf_astro"]))
+    curve = rec["primary"]["error curve"]
+    pc = pd.DataFrame({s: rec["primary"][f"error x{s:g}"]["paired"]["tuncat_astro"]["ours"] for s in LEVELS})
+    np.testing.assert_allclose(curve["paired"]["tuncat_astro"]["ours"], pc.mean(axis=1).to_numpy(), rtol=0,
+                               atol=1e-15)
+    assert curve["left_out"]["tuncat_astro"] == 6                         # one site at each of six levels
+    lk = rec["primary"]["leakage x2"]
+    assert lk["left_out"] == {"tuncat_astro": 1} and "cnmf_astro" not in lk.get("paired", {})
+    low = rec["secondary"]["low gain"]["x1"]
+    assert low["cases_of"] == {"tuncat_astro": 47, "cnmf_astro": 42} and low["cases"] == 48
+    assert "ASTRID on its cases" in stats.d1_markdown(rec) and "(of 47)" in stats.d1_markdown(rec)
+
+
+def test_d7_pairing_is_not_a_failure(tmp_path: Path) -> None:
+    for name, seed in (("loc1_data1", 0), ("loc1_data2", 1), ("loc2_data1", 2), ("loc2_data3", 3)):
+        d7_recording(tmp_path, name, seed)
+    plain = stats.d7(tmp_path)
+    flags = flags_table([("D7", "", "loc1", "loc1/data2", "inj00-astro", "cnmf_astro"),
+                         ("D7", "", "loc1", "loc1/data2", "M-007", "cnmf_astro")])
+    rec = stats.d7(tmp_path, flags=flags)
+    assert rec["failures"]["injection"]["left_out"] == {"tuncat_astro": 0, "cnmf_astro": 6}
+    assert rec["failures"]["leakage"]["left_out"]["cnmf_astro"] == 6
+    assert rec["failures"]["injection"]["cnmf"] == plain["failures"]["injection"]["cnmf"]
+    assert rec["failures"]["injection"]["cnmf_astro"] == 0
+    c = rec["primary"]["error x1"]
+    assert c["paired"]["cnmf_astro"]["units"] == 4 and c["left_out"] == {"cnmf_astro": 1}
+    s = pd.read_csv(tmp_path / "loc1_data2" / "scores" / "injection_scores.csv").set_index(["case", "method"])
+    assert c["scores"]["cnmf_astro"][1] == s.loc[("inj01-astro-x1", "cnmf_astro"), "err_05hz"]   # the other site
+    assert c["paired"]["cnmf_astro"]["ours"][1] == s.loc[("inj01-astro-x1", "demix"), "err_05hz"]
+    lk = rec["primary"]["leakage x1"]
+    assert np.isnan(lk["scores"]["cnmf_astro"][1]) and lk["stats"]["cnmf_astro"]["n"] == 3   # no case left there
+    assert "cnmf_astro" in rec["locations"]["leakage x1"]["loc1"]["ours_mean"]
+    assert "Left out (injection" in stats.d7_markdown(rec)
+    assert "left_out" not in plain["failures"]["injection"]
+
+
+def test_d6_pairing() -> None:
+    parts = d6_score_rows()
+    plain = stats.d6_tables(parts)
+    assert json.dumps(stats.d6_tables(parts, flags_table([]))) == json.dumps(plain)
+    flags = flags_table([("D6", "R", "B_loc03", "rec2", "M-000", "tuncat_astro"),     # R only: out on both
+                         ("D6", "M", "C_loc05", "rec4", "M-000", "tuncat_astro"),
+                         ("D6", "M", "C_loc05", "rec4", "M-001", "tuncat_astro")])    # all of C_loc05's "in"
+    rec = stats.d6_tables(parts, flags)
+    assert rec["left_out"] == {"tuncat_astro": 3} and rec["failures"] == plain["failures"]
+    col = rec["columns"]["leakage in territory"]
+    t = pd.concat(parts)
+    b = col["locations"].index("B_loc03")
+    keep = (t.territory == "in") & (t.location == "B_loc03") & (t.case != "M-000")
+    assert col["scores"]["tuncat_astro"][b] == t[keep & (t.method == "tuncat_astro")].leak_5hz.median()
+    assert col["paired"]["tuncat_astro"]["ours"][b] == t[keep & (t.method == "demix")].leak_5hz.median()
+    assert np.isnan(col["scores"]["tuncat_astro"][col["locations"].index("C_loc05")])
+    assert col["stats"]["tuncat_astro"]["n"] == 4 and col["paired"]["tuncat_astro"]["left_out"] == 3
+    assert col["stats"]["fissa"] == plain["columns"]["leakage in territory"]["stats"]["fissa"]
+    out = rec["columns"]["leakage outside territory"]                     # no "out" case left out
+    assert out["paired"]["tuncat_astro"]["left_out"] == 0
+    assert out["stats"]["tuncat_astro"] == plain["columns"]["leakage outside territory"]["stats"]["tuncat_astro"]
+    assert "Left out (cases the variant could not process" in stats.d6_markdown(rec)
+
+
+def test_nesting_pairs_astrid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stats, "NEST_BOOT", 50)
+    d1, d6, d7 = nesting_records(tmp_path)
+    rec1 = json.loads(d1.read_text())
+    col = rec1["primary"]["error curve"]
+    units = col["units"]
+    ours = [s - 1.0 for s in col["scores"]["demix"]]                      # ASTRID far better on its cases
+    ours[0] = float("nan")                                                # a unit without the variant's cases
+    for c in rec1["primary"].values():
+        c["paired"] = {"tuncat_astro": {"ours": ours, "ours_mean": float(np.nanmean(ours)), "units": len(units) - 1}}
+    stats.write_json(d1, rec1)
+    rec = stats.nesting(d1, d6, d7, mixed_model=False)
+    row = next(r for r in rec["results"][0]["rows"] if r["comparison"] == "tuncat_astro")
+    d = np.asarray(ours[1:]) - np.asarray(col["scores"]["tuncat_astro"][1:])
+    assert row["n"] == len(units) - 1 and row["mean_d"] == pytest.approx(d.mean())
+    assert sum(v["n"] for v in row["A"]["per_mouse"].values()) == len(units) - 1
+    other = next(r for r in rec["results"][0]["rows"] if r["comparison"] == "fissa")
+    assert other["n"] == len(units)
+    six = next(r for r in rec["results"][2]["rows"] if r["comparison"] == "tuncat_astro")
+    assert six["n"] == 6                                                  # D6's column has no paired scores
+    assert "none" not in stats.nesting_markdown(rec)
+    for c in rec1["primary"].values():                                    # a whole mouse without the variant
+        c["paired"]["tuncat_astro"]["ours"] = [float("nan")] * 3 + ours[3:]
+    stats.write_json(d1, rec1)
+    rec = stats.nesting(d1, d6, d7, mixed_model=False)
+    row = next(r for r in rec["results"][0]["rows"] if r["comparison"] == "tuncat_astro")
+    assert "A" not in row["A"]["per_mouse"] and row["n"] == len(units) - 3
+    assert "| none |" in stats.nesting_markdown(rec)

@@ -31,6 +31,7 @@ A port or a change of GPL-2 code keeps its license, so these folders are kept ap
 | `astrid_repro/suite2p_runner.py` | Suite2p's neuropil subtraction on given masks: whole videos (D2, D4, D5), cai-1 (D3) and exported cases |
 | `astrid_repro/cai1_export.py`, `cai1_rois/` | D3: the export every method read, built from the CRCNS download (the frames placed on the processed traces' grid, rigid registration, 4 × 4 binning, the scored frames, the spike-predicted calcium), with the ROI of each cell, drawn by hand once, blind to all methods |
 | `astrid_repro/stats.py` | the tables of D1 and D7 (ASTRID against seven methods at each of the six amplitudes and over them; D7 also by location), the ablations, D6 (its per-recording scoring and table), D7's error split, the check of the units nested in mice |
+| `astrid_repro/pairing.py` | the cases that TUnCaT + terr. and CNMF + terr. could not process, read from their results, which the tables leave out of their scores with ASTRID's scores paired on the same cases |
 | `astrid_repro/runtime.py` | the runtime table (Supplementary Table S13), rebuilt from documented files of the per-unit times of the paper's runs; it measures nothing |
 | `astrid_repro/public_data.py`, `ring.py`, `cv.py`, `tables_public.py` | D2–D5: the readers of the public data and of their ground truth, the ring subtraction, the leave-one-out cross-validation over settings and detection thresholds, the tables |
 | `astrid_repro/figures/` | the data panels of the paper's figures, drawn from the outputs above: Figure 4 (`cai1.py`, panels B and C) and Supplementary Figure S7 (`public.py`, D2, D4 and D5), with the rules that chose their examples (section "Figures" below) |
@@ -156,7 +157,11 @@ were left out of the input of every method.
 
    TUnCaT and CNMF also ran with the astrocyte territory as extra components on D1, D6 and D7 ("+ terr."): the
    pieces of territory in their crop by ASTRID's own atom rule (the up to three largest of at least 80 µm², each
-   widened by 2 µm) and, in the leakage tests, the added astrocyte's mask over the crop.
+   widened by 2 µm) and, in the leakage tests, the added astrocyte's mask over the crop. Where these pieces left
+   the target no outside region (TUnCaT) or fewer pixels outside every mask than background components (CaImAn),
+   the variant has no trace for the case (`peers.py`). Such cases are left out of that variant's scores, and
+   each comparison with it scores ASTRID on the same cases (`pairing.py`; `--flags` of `stats d1`, `d7` and
+   `d6`).
 4. **Tests and scores.**
    - **D1, D7 and D6** start from the input files that `d1.py`, `d7.py` and `d6.py` document in their docstrings,
      which give every array: per imaging location `location.npz` (its ROIs and the constants that must match
@@ -189,7 +194,9 @@ were left out of the input of every method.
      python -m astrid_repro.d1 score --run <run> --results <run>/compare/results <run>/suite2p \
          --baseline without_added
      python -m astrid_repro.d1 pool --root <root> --out <scores> --baseline without_added
-     python -m astrid_repro.stats d1 --scores <scores> --out <tables>     # Table 2, Supplementary Tables S6, S7
+     python -m astrid_repro.pairing --d1 <root> --out <flags>              # the cases + terr. could not process
+     python -m astrid_repro.stats d1 --scores <scores> --flags <flags> --out <tables>
+                                              # Table 2, Supplementary Tables S6, S7
      ```
 
      `stats d1` tests each measure over the six amplitudes (each imaging location's mean of its six scores) and
@@ -198,7 +205,8 @@ were left out of the input of every method.
      `d1 pool` (ASTRID's rows only are used, the same under both scorings); then `stats ablations --full <scores>
      --variant I=<scores I> II=<scores II> III=<scores III> --out <tables>` (Supplementary Table S11). D7 runs
      the same with `astrid_repro.d7` (`--location D7_location1` or `D7_location2`; `d7 score --baseline
-     without_added`), without `pool`: `stats d7 --root <root> --baseline without_added --out <tables>`
+     without_added`), without `pool`: `stats d7 --root <root> --baseline without_added --flags <flags> --out
+     <tables>` (with `pairing --d7 <root> --out <flags>`)
      (Supplementary Tables S9 and S10), and the error split of Supplementary Equation S24 with `stats d7-split
      --root <root> --results compare/results <Suite2p's> --out <tables>` (its Supplementary Section 5.3 values,
      at three times the recorded amplitude, on the traces as the methods give them).
@@ -218,7 +226,9 @@ were left out of the input of every method.
      python -I astrid_repro/suite2p_runner.py cases --cases <run>/M/compare --results <run>/M/suite2p \
          --threads 8 --out <run>/M/suite2p                                         # and the same for R
      python -m astrid_repro.stats d6-scores --run <run> --baseline equal            # each recording
-     python -m astrid_repro.stats d6 --root <root> --baseline equal --out <tables>  # Supplementary Table S8
+     python -m astrid_repro.pairing --d6 <root> --out <flags>
+     python -m astrid_repro.stats d6 --root <root> --baseline equal --flags <flags> --out <tables>
+                                              # Supplementary Table S8
      ```
    - **D2, D4 and D5:** the F1 score of transient detection with TUnCaT's evaluation (`tuncat_eval/`, GPL-2),
      handed to the MIT code at run time:
