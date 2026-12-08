@@ -1,0 +1,11 @@
+# The app's pinned tools, read by launch.ps1 (Windows) and launch.sh (Mac). The launchers download uv, check the
+# file against its SHA-256 below (from uv's release page), and let uv install this Python into the app's folder.
+# The packages are pinned in requirements-lock.txt. Changing anything here makes the next start set up afresh.
+UV_VERSION=0.12.5
+UV_URL_WINDOWS=https://github.com/astral-sh/uv/releases/download/0.12.5/uv-x86_64-pc-windows-msvc.zip
+UV_SHA256_WINDOWS=4c4d49d8738847d9b71ba319e49a5688c93eac0fe6204b1df24e98528dddf39a
+UV_URL_MACOS=https://github.com/astral-sh/uv/releases/download/0.12.5/uv-aarch64-apple-darwin.tar.gz
+UV_SHA256_MACOS=5bb0e5fe008a773c3dbcb97ff79cd89e1241464fe9d2f986d52ad8f1b037bd62
+PYTHON_WINDOWS=cpython-3.12.14-windows-x86_64-none
+PYTHON_MACOS=cpython-3.12.14-macos-aarch64-none
+MIN_MACOS=12

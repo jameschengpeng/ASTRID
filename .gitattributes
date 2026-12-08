@@ -1,0 +1,5 @@
+# The app's launchers (app/): Windows batch files need CRLF line endings and the Mac scripts LF, whatever the
+# checkout's own settings.
+*.bat      text eol=crlf
+*.command  text eol=lf
+*.sh       text eol=lf

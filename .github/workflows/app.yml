@@ -1,0 +1,104 @@
+# The app's launchers on fresh GitHub machines: a first start from nothing (no Python on the PATH, an empty app
+# folder whose name has a space), the self-test and the window's smoke test, then a later start, which must open
+# the window directly (no uv, no download). And the package's tests on each system, with the app's pinned versions.
+name: app
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["app/**", "src/astrid/**", "pyproject.toml", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["app/**", "src/astrid/**", "pyproject.toml", ".github/workflows/app.yml"]
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]        # Windows on ARM runs the x64 build under emulation
+    runs-on: ${{ matrix.os }}
+    env:
+      ASTRID_APP_HOME: ${{ runner.temp }}\astrid home
+    steps:
+      - uses: actions/checkout@v7
+      - name: First start (installs everything), self-test, the window's smoke test
+        shell: cmd
+        env:
+          ASTRID_LAUNCH: smoke
+        run: |
+          set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          where python >nul 2>nul && (echo Python is still on the PATH & exit /b 1)
+          call "app\Start ASTRID (Windows).bat"
+      - name: Later start (opens the window directly)
+        shell: pwsh
+        env:
+          ASTRID_LAUNCH: none
+        run: |
+          $t = Measure-Command { cmd /c "app\Start ASTRID (Windows).bat" }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $log = Get-ChildItem "$env:ASTRID_APP_HOME\logs\setup-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+          Get-Content $log
+          if (-not (Select-String -LiteralPath $log.FullName -Pattern 'ASTRID is set up' -Quiet)) { exit 1 }
+          if (Select-String -LiteralPath $log.FullName -Pattern 'Step 1 of 4' -Quiet) { exit 1 }
+          "The later start took {0:N1} s" -f $t.TotalSeconds
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: launch-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/astrid home/logs
+            ${{ runner.temp }}/astrid home/smoke/*.png
+
+  mac:
+    runs-on: macos-15                              # Apple Silicon
+    env:
+      ASTRID_APP_HOME: ${{ runner.temp }}/astrid home
+    steps:
+      - uses: actions/checkout@v7
+      - name: First start (installs everything), self-test, the window's smoke test
+        env:
+          ASTRID_LAUNCH: smoke
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          test -x "app/Start ASTRID (Mac).command" && test -x app/support/launch.sh
+          "app/Start ASTRID (Mac).command"
+      - name: Later start (opens the window directly)
+        env:
+          ASTRID_LAUNCH: none
+        run: |
+          start=$(date +%s)
+          "app/Start ASTRID (Mac).command"
+          log="$(ls -t "$ASTRID_APP_HOME"/logs/setup-*.log | head -n 1)"
+          cat "$log"
+          grep -q "ASTRID is set up" "$log"
+          ! grep -q "Step 1 of 4" "$log"
+          echo "The later start took $(( $(date +%s) - start )) s"
+      - name: The window opens in a process of its own, which outlives the launcher
+        run: |
+          "app/Start ASTRID (Mac).command"
+          sleep 15
+          pgrep -fl "astrid.gui" || { cat "$ASTRID_APP_HOME"/logs/window.log; exit 1; }
+          pkill -f "astrid.gui"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: launch-macos-15
+          path: |
+            ${{ runner.temp }}/astrid home/logs
+            ${{ runner.temp }}/astrid home/smoke/*.png
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: The package with the app's pinned versions, and the test tools
+        run: |
+          uv venv --python 3.12
+          uv pip install -c app/support/constraints.txt -e ".[dev]"
+      - name: Tests
+        run: uv run --no-sync pytest -q

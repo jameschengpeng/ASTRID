@@ -22,6 +22,25 @@ pip install -e .                    # numpy, scipy, h5py, pyyaml, numba; add [ti
 Python 3.10 or later. AQuA2 (MATLAB) is needed only to make astrocyte territory from a movie; it is not part of
 this package (see [Astrocyte territory](#astrocyte-territory)).
 
+## The window (no programming)
+
+ASTRID has a window for people who do not use Python, on Windows 10 and 11 and on Macs with Apple Silicon (macOS 12
+or later). Unzip the app's download (`ASTRID-<version>-app.zip`, or this repository's zip: the launchers are in
+[`app/`](app/)) and double-click `Start ASTRID (Windows)` or `Start ASTRID (Mac)`. The first start installs what
+ASTRID needs into one folder of the user's own (`%LOCALAPPDATA%\ASTRID`, `~/Library/Application Support/ASTRID`):
+[uv](https://github.com/astral-sh/uv), checked against its published checksum, then Python 3.12 and the pinned
+packages ([`app/support/requirements-lock.txt`](app/support/requirements-lock.txt), with the NumPy and SciPy
+versions of the paper's analysis), and checks the install on a small synthetic recording. Later starts open the
+window directly. No administrator rights are needed and no other Python is touched; [`app/README.txt`](app/README.txt)
+is the user's guide. With Python set up: `pip install -e ".[gui]"` from a clone, then `astrid-gui`.
+
+The window takes a movie and ROI masks (a Fiji ROI set, a label or binary image, or the formats of `astrid demix`),
+a Suite2p folder or a CaImAn result; astrocyte territory, if available (a mask file or AQuA2's results); the frame
+rate, the pixel size and the indicator. It runs the `astrid` command line itself, one command per movie, so its
+results are the command line's, and writes for each recording the demixed traces as CSV files, the plain ROI
+average for comparison, a table of the ROIs, a summary picture and the command line's own `result.npz` and
+`result.json`; `command.txt` repeats the run without the window. The Results tab shows each ROI's traces.
+
 ## Quick start
 
 ```python
