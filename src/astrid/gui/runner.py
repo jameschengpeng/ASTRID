@@ -320,9 +320,9 @@ def command_header(windows: bool) -> str:
 def _finish(rec_dir: Path, masks: Masks, movie: Any, territory: np.ndarray | None, args: list[str],
             program: list[str], say: Emit) -> None:
     """The files for people in ``rec_dir`` (module docstring), from what the command line wrote there."""
-    z = np.load(rec_dir / "result.npz")
+    with np.load(rec_dir / "result.npz") as z:       # read whole and closed: Windows cannot delete an open file
+        r = roi_results(z, masks.masks.shape[0])
     prov = json.loads((rec_dir / "result.json").read_text(encoding="utf-8"))
-    r = roi_results(z, masks.masks.shape[0])
     rec = r["recording"]
     fps = float(prov["fps"])
     dff, delta_f, base = r["dff"], r["delta_f"], r["baseline"]

@@ -92,14 +92,13 @@ def self_test(keep: str | Path | None = None, emit: object = print) -> int:
         rec = Path(job.out) / "movie"
         missing = [f for f in ("result.npz", "result.json", "dff.csv", "delta_f.csv", "roi_average_dff.csv",
                                "rois.csv", "summary.png", "viewer.npz", "command.txt") if not (rec / f).is_file()]
-        z = np.load(rec / "result.npz")
-        truth = np.load(tmp / "truth.npz")["neurons"]
-        dff = z["dff__movie"]
+        with np.load(rec / "result.npz") as z, np.load(tmp / "truth.npz") as t:     # closed: the folder is removed
+            dff, fitted, truth = z["dff__movie"], z["fitted"], t["neurons"]
         r = [float(np.corrcoef(dff[i], truth[i])[0, 1]) if np.all(np.isfinite(dff[i])) else float("nan")
              for i in range(truth.shape[0])]
-        ok = not missing and bool(z["fitted"].all()) and all(v > MIN_CORRELATION for v in r)
+        ok = not missing and bool(fitted.all()) and all(v > MIN_CORRELATION for v in r)
         say(f"ASTRID self-test {'passed' if ok else 'FAILED'} in {time.time() - t0:.0f} s: "
-            f"{int(z['fitted'].sum())} of {truth.shape[0]} ROIs fitted, correlation with the true signals "
+            f"{int(fitted.sum())} of {truth.shape[0]} ROIs fitted, correlation with the true signals "
             + ", ".join(f"{v:.3f}" for v in r) + (f"; missing files {missing}" if missing else ""))
         return 0 if ok else 1
     finally:

@@ -1011,9 +1011,11 @@ class Viewer:
         d = next((x for x in self.rec_dirs if x.name == name), None)
         if d is None:
             return
-        v = np.load(d / "viewer.npz")
+        with np.load(d / "viewer.npz") as z:              # read whole and closed: Windows cannot delete an open file
+            v = {k: z[k] for k in z.files}
         masks = v["masks"]
-        r = roi_results(np.load(d / "result.npz"), masks.shape[0])
+        with np.load(d / "result.npz") as z:
+            r = roi_results(z, masks.shape[0])
         prov = json.loads((d / "result.json").read_text(encoding="utf-8"))
         labels = np.zeros(masks.shape[1:], dtype=np.int32)
         for i, m in enumerate(masks):
