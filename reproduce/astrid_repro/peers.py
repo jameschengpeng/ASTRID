@@ -38,9 +38,9 @@ A case's base is its name without the strength (``base_of``): ``inj00-astro-x3``
   CNMF (``CNMF``: AR(1), no merging, OASIS, a low-rank background of one component, no patches; gSig the
   median mask radius): the target's C + YrA in the ROI's raw units (times its footprint's mean over the ROI);
   ``cnmf_astro`` (CNMF + terr.): seeded with the atoms too; ``cnmf_info`` and ``cnmf_astro_info``: the seeds,
-  the components kept, the target's component (-1 if CaImAn removed it, the trace then zero; -2 if the seeds
-  cover the whole crop, which leaves CaImAn no pixel to estimate its background from: no fit, a NaN trace), its
-  match and the scale. CaImAn only removes components and keeps the seeds' order, so the target's component is
+  the components kept, the target's component (-1 if CaImAn removed it, the trace then zero; -2 if fewer pixels
+  than background components lie outside every seed, too few for CaImAn to estimate its background from: no
+  fit, a NaN trace), its match and the scale. CaImAn only removes components and keeps the seeds' order, so the target's component is
   found by the order-preserving assignment of kept components to seeds with the largest summed Jaccard index
   (``seeds_of``; a footprint above 0.2 of its peak against a seed mask, ``jaccard``). ``--cnmf-p`` and
   ``--cnmf-gnb`` set the AR order and the number of background components instead (the paper's in-sample
@@ -160,12 +160,13 @@ def cnmf_target(movie: np.ndarray, seeds: np.ndarray, cnmf_mod: Any = None,
     raw units and [seeds, components kept, the target's component, its Jaccard match, the scale]. A target
     whose component CaImAn removed gets a zero trace (TUnCaT's convention for dropped components).
 
-    Seeds that together cover every pixel of the crop leave CaImAn no pixel for its background, which it
-    estimates from the pixels outside every seed (their mean at one background component, NMF at more), and
-    its fit then fails. CNMF has no trace for such a case: no fit, a NaN trace and -2 for the target's
-    component."""
+    CaImAn estimates the background from the pixels outside every seed: their mean at one background component;
+    at gnb components, an NMF started by nndsvda, which needs at least gnb such pixels. Seeds that leave fewer
+    pixels than background components outside them make its fit fail, so CNMF has no trace for such a case: no
+    fit, a NaN trace and -2 for the target's component."""
     T, d1, d2 = movie.shape
-    if seeds.any(axis=0).all():                     # no pixel outside every seed: no background for CaImAn
+    nb = int((CNMF if params is None else params)["gnb"])
+    if int((~seeds.any(axis=0)).sum()) < nb:        # too few pixels outside the seeds for CaImAn's background
         return np.full(T, np.nan), np.array([len(seeds), 0, -2, 0.0, 0.0])
     if cnmf_mod is None:
         from caiman.source_extraction.cnmf import cnmf as cnmf_mod  # type: ignore[import-not-found]

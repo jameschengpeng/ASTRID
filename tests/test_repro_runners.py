@@ -398,8 +398,9 @@ class FakeCNMF:
 
 
 def test_cnmf_target_without_a_background_pixel() -> None:
-    """Seeds that cover every pixel of the crop leave CaImAn no pixel for its background (its fit then fails),
-    so there is no fit: a NaN trace and -2 for the target's component; one free pixel is enough for a fit."""
+    """CaImAn needs at least as many pixels outside every seed as background components (gnb) for its
+    background, or its fit fails, so with fewer there is no fit: a NaN trace and -2 for the target's component.
+    One free pixel is enough at gnb 1; two are too few at gnb 3, three enough."""
     class Refuse:
         def CNMF(self, **kw: Any) -> None:                            # noqa: N802 (CaImAn's name)
             raise AssertionError("CNMF must not be fitted without a background pixel")
@@ -414,6 +415,13 @@ def test_cnmf_target_without_a_background_pixel() -> None:
     FakeCNMF.drop, FakeCNMF.widen, FakeCNMF.calls = (), {}, []
     trace, info = peers.cnmf_target(movie, seeds, cnmf_mod=type("M", (), {"CNMF": FakeCNMF}))
     assert np.isfinite(trace).all() and info[2] == 0 and len(FakeCNMF.calls) == 1
+    gnb3 = {**peers.CNMF, "gnb": 3}
+    seeds[2, 4, 4] = False                                            # two pixels free: too few at gnb 3
+    trace, info = peers.cnmf_target(movie, seeds, cnmf_mod=Refuse(), params=gnb3)
+    assert np.isnan(trace).all() and info[2] == -2
+    seeds[2, 3, 4] = False                                            # three: enough
+    trace, info = peers.cnmf_target(movie, seeds, cnmf_mod=type("M", (), {"CNMF": FakeCNMF}), params=gnb3)
+    assert np.isfinite(trace).all() and info[2] == 0 and FakeCNMF.calls[-1]["gnb"] == 3
 
 
 def test_cnmf_target_units_settings_and_matching() -> None:
