@@ -196,7 +196,7 @@ were left out of the input of every method.
      python -m astrid_repro.d1 pool --root <root> --out <scores> --baseline without_added
      python -m astrid_repro.pairing --d1 <root> --out <flags>              # the cases + terr. could not process
      python -m astrid_repro.stats d1 --scores <scores> --flags <flags> --out <tables>
-                                              # Table 2, Supplementary Tables S6, S7
+                                              # Table 3, Supplementary Tables S6, S7
      ```
 
      `stats d1` tests each measure over the six amplitudes (each imaging location's mean of its six scores) and
