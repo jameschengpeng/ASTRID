@@ -25,14 +25,25 @@ this package (see [Astrocyte territory](#astrocyte-territory)).
 ## The window (no programming)
 
 ASTRID has a window for people who do not use Python, on Windows 10 and 11 and on Macs with Apple Silicon (macOS 12
-or later). Unzip the app's download (`ASTRID-<version>-app.zip`, or this repository's zip: the launchers are in
-[`app/`](app/)) and double-click `Start ASTRID (Windows)` or `Start ASTRID (Mac)`. The first start installs what
-ASTRID needs into one folder of the user's own (`%LOCALAPPDATA%\ASTRID`, `~/Library/Application Support/ASTRID`):
-[uv](https://github.com/astral-sh/uv), checked against its published checksum, then Python 3.12 and the pinned
-packages ([`app/support/requirements-lock.txt`](app/support/requirements-lock.txt), with the NumPy and SciPy
-versions of the paper's analysis), and checks the install on a small synthetic recording. Later starts open the
-window directly. No administrator rights are needed and no other Python is touched; [`app/README.txt`](app/README.txt)
-is the user's guide. With Python set up: `pip install -e ".[gui]"` from a clone, then `astrid-gui`.
+or later). Clone this repository, then double-click the launcher in its [`app/`](app/) folder:
+`Start ASTRID (Windows).bat` on Windows, `Start ASTRID (Mac).command` on a Mac.
+
+```bash
+git clone https://github.com/jameschengpeng/ASTRID.git
+```
+
+The first start installs what ASTRID needs into one folder of the user's own (`%LOCALAPPDATA%\ASTRID`,
+`~/Library/Application Support/ASTRID`): [uv](https://github.com/astral-sh/uv), checked against its published
+checksum, then Python 3.12 and the pinned packages
+([`app/support/requirements-lock.txt`](app/support/requirements-lock.txt), with the NumPy and SciPy versions of the
+paper's analysis), and checks the install on a small synthetic recording. Later starts open the window directly.
+No administrator rights are needed and no other Python is touched. To update, pull the repository: the next start
+sets up the new version by itself. [`app/README.txt`](app/README.txt) is the user's guide.
+
+Without git, unzip the app's download (`ASTRID-<version>-app.zip`) or this repository's zip and double-click the
+same launcher. The first time, Windows or macOS may ask for permission to run it, as
+[`app/README.txt`](app/README.txt) describes. With Python set up: `pip install -e ".[gui]"` from a clone, then
+`astrid-gui`.
 
 The window takes a movie and ROI masks (a Fiji ROI set, a label or binary image, or the formats of `astrid demix`),
 a Suite2p folder or a CaImAn result; astrocyte territory, if available (a mask file or AQuA2's results); the frame

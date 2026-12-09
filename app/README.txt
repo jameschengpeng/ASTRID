@@ -52,7 +52,14 @@ Everything goes into one folder of your own:
 - Windows: %LOCALAPPDATA%\ASTRID   (paste this into the address bar of a File Explorer window)
 - Mac: ~/Library/Application Support/ASTRID   (in the Finder: Go > Go to Folder..., then paste this)
 Nothing else on the computer changes: no administrator rights are needed, and any Python you already have is
-left alone. To remove ASTRID, delete that folder and this one.
+left alone. To remove ASTRID, delete that folder and the one you start ASTRID from (the copy of the repository
+or the unzipped download).
+
+
+Updating
+--------
+In a copy made with git, pull the new version ("git pull" in that folder); with the download, unzip the new
+one. The next start sets up the new version by itself.
 
 
 If the first start does not work
