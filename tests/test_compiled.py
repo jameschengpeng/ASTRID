@@ -3,9 +3,12 @@
   bitwise with numpy 2.0-2.2, within rounding with any numpy;
 - a patch's noise covariance from the field's high-passed pixels (``api.load_pixels(high_pass=True)``) against
   the patch's own;
-- ``demix``'s results whatever the order of the fits (``api.largest_first``)."""
+- ``demix``'s results whatever the order of the fits (``api.largest_first``), in forked worker processes (Linux
+  only, ``api.FORK``) and in spawned ones (macOS and Windows)."""
 
 from __future__ import annotations
+
+import sys
 
 import numpy as np
 import pytest
@@ -175,9 +178,17 @@ def test_largest_first_is_by_pixels_times_components() -> None:
     assert sorted(order) == list(range(len(specs))) and order != list(range(len(specs)))
 
 
-def test_demix_results_do_not_depend_on_the_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Serial fits (label order) against parallel fits (largest first; in shared memory where processes
-    fork)."""
+def test_workers_are_forked_on_linux_only() -> None:
+    """Forked worker processes on Linux only: on macOS, Apple's Accelerate (NumPy's BLAS there) is not
+    fork-safe, so fits in forked workers crash; Windows cannot fork."""
+    assert api.FORK is sys.platform.startswith("linux")
+
+
+@pytest.mark.parametrize("start", ["fork", "spawn"] if api.FORK else ["spawn"])
+def test_demix_results_do_not_depend_on_the_order(monkeypatch: pytest.MonkeyPatch, start: str) -> None:
+    """Serial fits (label order) against parallel fits (largest first), bitwise: in forked processes with
+    shared memory (Linux) and in spawned ones (macOS and Windows; on Linux with ``api.FORK`` set off)."""
+    monkeypatch.setattr(api, "FORK", start == "fork")
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         monkeypatch.setenv(var, "1")
     sc = field_scene(seed=6, t=400)

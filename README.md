@@ -239,11 +239,12 @@ CASCADE is not part of this package.
 ## Performance
 
 Each ROI is fitted separately; `workers=N` fits N ROIs at a time in separate processes (set one BLAS thread per
-process, e.g. `OMP_NUM_THREADS=1`), the largest patches first.
+process, e.g. `OMP_NUM_THREADS=1`), the largest patches first. The processes are forked on Linux and started
+fresh on macOS and Windows (Apple's Accelerate, NumPy's BLAS on macOS, is not safe to fork).
 
 - **The drive update runs compiled** (numba). The first run compiles it, which takes several seconds, and numba
   caches it for later runs.
-- **Memory:** where processes fork (Linux, macOS), `workers` > 1 also high-passes each pixel once for the whole
+- **Memory:** where processes fork (Linux), `workers` > 1 also high-passes each pixel once for the whole
   field instead of once per patch, which doubles the memory of the pixel data.
 
 The results are the same bitwise either way.

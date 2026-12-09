@@ -258,8 +258,8 @@ def _fit(args: list[str], i: int, k: int, name: str, n: int, say: Emit) -> None:
 @contextlib.contextmanager
 def roi_ticks(say: Emit) -> Iterator[None]:
     """``@roi`` after every ROI's fit. It wraps ``astrid.api.fit_roi``, which ``demix`` calls for each ROI;
-    the result is passed on untouched. Fits in spawned worker processes (Windows, ``workers`` > 0) are not
-    counted."""
+    the result is passed on untouched. Fits in spawned worker processes (macOS and Windows, ``workers`` > 0)
+    are not counted."""
     from astrid import api
     original = api.fit_roi
 

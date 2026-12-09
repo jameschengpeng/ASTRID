@@ -36,6 +36,7 @@ import hashlib
 import json
 import mmap
 import multiprocessing
+import sys
 import time
 from collections.abc import Iterator, Sequence
 from concurrent.futures import FIRST_EXCEPTION, ProcessPoolExecutor, wait
@@ -262,7 +263,10 @@ def make_field(rois: np.ndarray, fps: float, um_per_px: float, *, territory: np.
 
 
 # --------------------------------------------------------------------------------------------- parallel
-FORK = "fork" in multiprocessing.get_all_start_methods()   # Linux and macOS; not Windows
+# Worker processes are forked on Linux only. On macOS and Windows they are spawned (started fresh): Apple's
+# Accelerate, NumPy's BLAS on macOS, is not fork-safe, so fits in forked workers crash, and Windows cannot fork.
+# Spawned workers give the same arrays as one process, bitwise (tests/test_compiled.py).
+FORK = sys.platform.startswith("linux")
 _SHARED: dict[str, Any] = {}     # big inputs that forked workers inherit instead of a pickled copy
 WORKER_POLL_S = 10.0             # how often the workers' exit codes are checked while fits run
 
@@ -352,8 +356,7 @@ def load_pixels(movies: Sequence[Movie], fps: float, flat: np.ndarray, workers: 
     ``patch.build`` takes a patch's noise covariance instead of high-passing the patch's pixels again. Each
     pixel is then high-passed once rather than once per patch it lies in; the covariance is the same bitwise.
     It doubles the memory of the pixel data. None (the default): on where the statistics are computed in
-    forked processes (``workers`` > 1 on Linux or macOS), which write the rows into shared memory; off
-    otherwise."""
+    forked processes (``workers`` > 1 on Linux), which write the rows into shared memory; off otherwise."""
     rule = DEFAULT_BASELINE if rule is None else rule
     flat = np.unique(flat)
     keep = (FORK and workers > 1 and flat.size > 1) if high_pass is None else bool(high_pass)
@@ -371,7 +374,7 @@ def load_pixels(movies: Sequence[Movie], fps: float, flat: np.ndarray, workers: 
                                          workers, context="fork")
             else:
                 blocks = [(y[mv.name][a:b], fps, rule) for a, b in zip(ends[:-1], ends[1:], strict=True)]
-                parts = run_parallel(pixel_statistics, blocks, workers)
+                parts = run_parallel(pixel_statistics, blocks, workers, context="spawn")
             m[mv.name] = np.concatenate([p[0] for p in parts])
             var.append(np.concatenate([p[1] for p in parts]))
             if keep and not FORK:
@@ -632,7 +635,8 @@ def demix(movies: Any, rois: np.ndarray, *, fps: float, um_per_px: float, tau_r:
     else:
         jobs = [(fld, data.subset(patch_flat(fld, sp)), sp, p, sp.label - 1, export_components,
                  astro_components) for sp in run_specs]
-        fitted = run_parallel(_job, jobs, workers) if workers and len(jobs) > 1 else [fit_roi(*j) for j in jobs]
+        fitted = (run_parallel(_job, jobs, workers, context="spawn") if workers and len(jobs) > 1
+                  else [fit_roi(*j) for j in jobs])
     by_index = {r.index: r for r in fitted}
     out = [by_index.get(v - 1) or RoiResult(v - 1, False, error=skipped.get(v, "")) for v in range(1, n + 1)]
     frames = [shp[0] for shp in shapes]
