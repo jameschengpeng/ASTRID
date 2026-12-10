@@ -307,6 +307,9 @@ def apply(root: tk.Tk) -> Painter:
     style.map("Link.TButton", foreground=[("pressed", ACCENT_PRESSED), ("active", ACCENT_HOVER)],
               background=[("active", SURFACE), ("pressed", SURFACE)], lightcolor=[("active", SURFACE)],
               darkcolor=[("active", SURFACE)], bordercolor=[("active", SURFACE), ("focus", SURFACE)])
+    for link in ("Link.TButton", "PageLink.TButton"):          # text only: clam's plain border, in the background
+        style.layout(link, [("Button.border", {"sticky": "nsew", "children": [
+            ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
     style.configure("PageLink.TButton", foreground=ACCENT, background=BG, bordercolor=BG, lightcolor=BG,
                     darkcolor=BG, padding=(0, p.px(2)), focusthickness=0, focuscolor=BG, font="AstridMedium")
     style.map("PageLink.TButton", foreground=[("pressed", ACCENT_PRESSED), ("active", ACCENT_HOVER)],
@@ -412,6 +415,7 @@ def apply(root: tk.Tk) -> Painter:
         style.configure(f"{kind.title()}.Pill.TLabel", foreground=fg, font="AstridLabel", padding=(p.px(9), p.px(2)),
                         background=SURFACE)
     root._astrid_dots = {k: p.dot(fg) for k, (fg, _f, _e) in STATUS.items()}  # type: ignore[attr-defined]
+    root._astrid_chevron = p.chevron(MUTED, 14)  # type: ignore[attr-defined]  # a button that opens a menu
 
     # pages: a notebook without its tabs (the header switches pages); the results' panes
     style.configure("Bare.TNotebook", background=BG, borderwidth=0, padding=0, tabmargins=0, bordercolor=BG,

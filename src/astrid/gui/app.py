@@ -54,6 +54,7 @@ OTHER = INDICATORS[-1][0]
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW: the run's process opens no console on Windows
 log = logging.getLogger("astrid.gui")
 NOTE_W = 430                               # the gray notes wrap at this width (pixels), so narrow screens show them
+HINT = "Click an ROI on the image to show its traces."
 
 
 # --------------------------------------------------------------------------------------------- small helpers
@@ -171,23 +172,23 @@ class App:
         for value, text in (("run", "Set up and run"), ("results", "Results")):
             ttk.Radiobutton(nav, text=text, value=value, variable=self.page, style="Nav.Toolbutton",
                             command=self._show_page).pack(side="left", padx=(0, px(6)))
-        self.b_help = ttk.Button(bar, text="Help", command=self._help_menu)
-        self.b_help.pack(side="right")
+        self.b_more = ttk.Button(bar, text="More", image=self.root._astrid_chevron,  # type: ignore[attr-defined]
+                                 compound="right", command=self._more_menu)
+        self.b_more.pack(side="right")
         ttk.Button(bar, text="Open results...", command=lambda: self.viewer.choose_folder()).pack(
             side="right", padx=(0, px(8)))
-        ttk.Button(bar, text="Load a run's settings...", command=self.load_job_file).pack(side="right",
-                                                                                         padx=(0, px(8)))
 
     def _show_page(self) -> None:
         self.tabs.select(self.results_tab if self.page.get() == "results" else self.run_tab)
 
-    def _help_menu(self) -> None:
+    def _more_menu(self) -> None:
         menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Load a run's settings...", command=self.load_job_file)
+        menu.add_separator()
         menu.add_command(label="ASTRID's README (online)", command=lambda: webbrowser.open(HELP_URL))
         menu.add_command(label="Show the log folder", command=lambda: open_in_file_browser(self.log_dir()))
-        menu.add_separator()
         menu.add_command(label="About ASTRID", command=self.about)
-        b = self.b_help
+        b = self.b_more
         menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height() + self.px(4))
 
     def _menu(self) -> None:
@@ -232,7 +233,10 @@ class App:
         gap = px(14)
 
         # 1. data
-        outer, data, _ = theme.panel(left, "Data", "the movie and its ROIs", step="1")
+        def example_slot(head: ttk.Frame) -> None:
+            self.b_example = ttk.Button(head, text="Try the example", style="Link.TButton", command=self.try_example)
+            self.b_example.pack(side="right")
+        outer, data, _ = theme.panel(left, "Data", "the movie and its ROIs", step="1", right=example_slot)
         outer.grid(row=0, column=0, sticky="ew")
         data.columnconfigure(0, weight=1)
         self.v["source"] = tk.StringVar(value="masks")
@@ -263,7 +267,7 @@ class App:
         self._note(f, 3, "A Fiji ROI set (.zip), a label or binary image (.tif), or .npy, .npz, .mat.")
         self._label(f, "Astrocyte territory", 4)
         self.v["territory"] = tk.StringVar(value="none")
-        theme.segmented(f, self.v["territory"], [("none", "None"), ("masks", "A mask file"),
+        theme.segmented(f, self.v["territory"], [("none", "None"), ("masks", "Mask file"),
                                                  ("aqua2", "AQuA2 results")],
                         self._territory_changed).grid(row=4, column=1, columnspan=2, sticky="w", pady=px(4))
         self.v["territory_masks"] = tk.StringVar()
@@ -384,11 +388,9 @@ class App:
         acts.grid(row=0, column=0, sticky="ew")
         self.b_run = ttk.Button(acts, text="Run", style="Primary.TButton", command=self.start_run)
         self.b_check = ttk.Button(acts, text="Check inputs", command=self.check_inputs)
-        self.b_example = ttk.Button(acts, text="Try the example", command=self.try_example)
         self.b_stop = ttk.Button(acts, text="Stop", style="Danger.TButton", command=self.stop_run, state="disabled")
         self.b_run.pack(side="left")
         self.b_check.pack(side="left", padx=(px(8), 0))
-        self.b_example.pack(side="left", padx=(px(8), 0))
         self.b_stop.pack(side="right")
         self.progress = ttk.Progressbar(run, mode="determinate", maximum=1000)
         self.progress.grid(row=1, column=0, sticky="ew", pady=(px(16), px(8)))
@@ -446,7 +448,7 @@ class App:
         self._label(parent, label, row)
         inner = ttk.Frame(parent)
         inner.grid(row=row, column=1, columnspan=2, sticky="w", pady=px(4))
-        ttk.Entry(inner, textvariable=var, width=10).pack(side="left")
+        ttk.Entry(inner, textvariable=var, width=8).pack(side="left")
         note = ttk.Label(inner, text=unit, style="Muted.TLabel")
         note.pack(side="left", padx=(px(8), 0))
         return note
@@ -1053,7 +1055,7 @@ class Viewer:
         self.b_files.grid(row=0, column=1, padx=(px(8), 0))
         ttk.Label(bar, text="RECORDING", style="Field.TLabel").grid(row=0, column=2, padx=(px(24), px(8)))
         self.rec = tk.StringVar()
-        self.rec_box = ttk.Combobox(bar, textvariable=self.rec, state="readonly", width=34)
+        self.rec_box = ttk.Combobox(bar, textvariable=self.rec, state="readonly", width=26)
         self.rec_box.grid(row=0, column=3, sticky="w")
         self.rec_box.bind("<<ComboboxSelected>>", lambda _e: self.show_recording())
         self.fitted = ttk.Label(bar)
@@ -1071,7 +1073,7 @@ class Viewer:
         theme.scrollbar(left, self.roi_list, row=0, column=1, sticky="ns")
         self.roi_list.bind("<<ListboxSelect>>", lambda _e: self.show_roi())
         body.add(lpanel, weight=0)
-        rpanel, right, head = theme.panel(body, "Traces", "click an ROI on the image to show its traces")
+        rpanel, right, head = theme.panel(body, "Traces")
         body.add(rpanel, weight=1)
         self.fig = Figure(figsize=(8, 6), dpi=100, layout="constrained", facecolor=theme.SURFACE)
         grid = self.fig.add_gridspec(2, 1, height_ratios=[3, 2])
@@ -1082,10 +1084,13 @@ class Viewer:
         self.tools = theme.FigureTools(head, self.canvas)
         self.tools.frame.pack(side="right")
         self.info = tk.StringVar()
-        self.legend = tk.StringVar()
-        ttk.Label(right, textvariable=self.info, padding=(px(4), px(4), 0, 0)).pack(side="bottom", fill="x")
-        ttk.Label(right, textvariable=self.legend, style="Muted.TLabel", padding=(px(4), 0)).pack(side="bottom",
-                                                                                                  fill="x")
+        self.legend = tk.StringVar(value=HINT)
+        info = ttk.Label(right, textvariable=self.info, padding=(px(4), px(4), 0, 0))
+        info.pack(side="bottom", fill="x")
+        legend = ttk.Label(right, textvariable=self.legend, style="Muted.TLabel", padding=(px(4), 0))
+        legend.pack(side="bottom", fill="x")
+        right.bind("<Configure>", lambda e: [w.configure(wraplength=max(e.width - px(20), px(200)))
+                                             for w in (info, legend)], add="+")
         self.canvas.get_tk_widget().configure(background=theme.SURFACE, highlightthickness=0)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._clicked)
@@ -1205,7 +1210,7 @@ class Viewer:
         if limits is not None:
             ax.set_xlim(limits[0])
             ax.set_ylim(limits[1])
-        self.legend.set("Yellow: the ROIs. Red: the ROI shown." + (
+        self.legend.set(f"{HINT} Yellow: the ROIs. Red: the ROI shown." + (
             " Green: astrocyte territory." if d["territory"] is not None else ""))
         ax.set_axis_off()
         tr = self.ax_tr
