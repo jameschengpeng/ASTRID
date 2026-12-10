@@ -290,5 +290,6 @@ keep its license (GPL-2, each with its own `LICENSE`): `reproduce/tuncat_eval/`,
 and D5 (and its per-ROI view, drawn in their supplementary figure), a line-by-line port of TUnCaT's MATLAB
 evaluation; and `reproduce/tuncat_peers/`, which reruns the peer methods on D2, D4 and D5 with the scripts of
 TUnCaT's paper-reproduction archive, changed as the paper's runs changed them. The `astrid` package and the MIT
-reproduction code never import them. AQuA2, CASCADE, the peer methods
+reproduction code never import them. The window's fonts in `src/astrid/gui/fonts/` (IBM Plex, by IBM, unmodified)
+keep their own license, the SIL Open Font License 1.1 (`OFL.txt` there). AQuA2, CASCADE, the peer methods
 used in the paper's benchmark, and their data are not included and keep their own licenses.
