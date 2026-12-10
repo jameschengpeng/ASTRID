@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 import astrid
-from astrid.gui import app_home, log_dir
+from astrid.gui import app_home, log_dir, theme
 from astrid.gui.inputs import (
     MASK_TYPES,
     MOVIE_TYPES,
@@ -116,7 +116,7 @@ def kill_tree(proc: subprocess.Popen[str]) -> None:
 
 # --------------------------------------------------------------------------------------------- the window
 class App:
-    """The window's two tabs: "Set up and run" and "Results"."""
+    """The window: a header that switches between two pages, "Set up and run" and "Results"."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -126,23 +126,70 @@ class App:
         self.run_state: dict[str, Any] = {}
         self.on_run_end: list[Any] = []
         self._setting_taus = False
+        self.px = theme.apply(root).px
+        theme.set_icon(root)
+        theme.figure_fonts()
         root.title(f"ASTRID {astrid.__version__}")
-        w, h = min(1320, root.winfo_screenwidth() - 60), min(860, root.winfo_screenheight() - 80)
+        w, h = min(1360, root.winfo_screenwidth() - 60), min(880, root.winfo_screenheight() - 80)
         root.geometry(f"{w}x{h}")                          # as large as the screen allows, up to this
-        root.minsize(min(900, w), min(600, h))
+        root.minsize(min(960, w), min(600, h))
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self._menu()
-        self.tabs = ttk.Notebook(root)
-        self.tabs.pack(fill="both", expand=True, padx=6, pady=6)
-        self.run_tab = ttk.Frame(self.tabs, padding=6)
-        self.results_tab = ttk.Frame(self.tabs, padding=6)
-        self.tabs.add(self.run_tab, text="  Set up and run  ")
-        self.tabs.add(self.results_tab, text="  Results  ")
+        if sys.platform == "darwin":
+            self._menu()                                   # the Mac's menu bar; elsewhere the header's buttons
+        self._header()
+        self.tabs = ttk.Notebook(root, style="Bare.TNotebook")
+        self.tabs.pack(fill="both", expand=True)
+        gap = self.px(16)
+        self.run_tab = ttk.Frame(self.tabs, style="Page.TFrame", padding=gap)
+        self.results_tab = ttk.Frame(self.tabs, style="Page.TFrame", padding=gap)
+        self.tabs.add(self.run_tab, text="Set up and run")
+        self.tabs.add(self.results_tab, text="Results")
+        self.tabs.bind("<<NotebookTabChanged>>", lambda _e: self.page.set(
+            "results" if self.tabs.select() == str(self.results_tab) else "run"))
         self._form(self.run_tab)
         self.viewer = Viewer(self.results_tab, self)
         self._restore()
 
-    # ------------------------------------------------------------------------------- menu
+    # ------------------------------------------------------------------------------- header and menus
+    def _header(self) -> None:
+        px = self.px
+        bar = ttk.Frame(self.root, padding=(px(22), px(10), px(16), px(10)))
+        bar.pack(fill="x")
+        ttk.Separator(self.root).pack(fill="x")
+        brand = ttk.Frame(bar)
+        brand.pack(side="left")
+        top = ttk.Frame(brand)
+        top.pack(anchor="w")
+        ttk.Label(top, text="ASTRID", style="Title.TLabel").pack(side="left")
+        ttk.Label(top, text=astrid.__version__, style="Muted.TLabel", font="AstridMono").pack(
+            side="left", padx=(px(8), 0), pady=(px(6), 0))
+        ttk.Label(brand, text="Astrocyte-informed demixing of neuronal calcium traces", style="Muted.TLabel").pack(
+            anchor="w")
+        nav = ttk.Frame(bar)
+        nav.pack(side="left", padx=(px(36), 0))
+        self.page = tk.StringVar(value="run")
+        for value, text in (("run", "Set up and run"), ("results", "Results")):
+            ttk.Radiobutton(nav, text=text, value=value, variable=self.page, style="Nav.Toolbutton",
+                            command=self._show_page).pack(side="left", padx=(0, px(6)))
+        self.b_help = ttk.Button(bar, text="Help", command=self._help_menu)
+        self.b_help.pack(side="right")
+        ttk.Button(bar, text="Open results...", command=lambda: self.viewer.choose_folder()).pack(
+            side="right", padx=(0, px(8)))
+        ttk.Button(bar, text="Load a run's settings...", command=self.load_job_file).pack(side="right",
+                                                                                         padx=(0, px(8)))
+
+    def _show_page(self) -> None:
+        self.tabs.select(self.results_tab if self.page.get() == "results" else self.run_tab)
+
+    def _help_menu(self) -> None:
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="ASTRID's README (online)", command=lambda: webbrowser.open(HELP_URL))
+        menu.add_command(label="Show the log folder", command=lambda: open_in_file_browser(self.log_dir()))
+        menu.add_separator()
+        menu.add_command(label="About ASTRID", command=self.about)
+        b = self.b_help
+        menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height() + self.px(4))
+
     def _menu(self) -> None:
         bar = tk.Menu(self.root)
         files = tk.Menu(bar, tearoff=False)
@@ -170,61 +217,59 @@ class App:
 
     # ------------------------------------------------------------------------------- the form
     def _form(self, tab: ttk.Frame) -> None:
+        px = self.px
         tab.columnconfigure(0, weight=3)
         tab.columnconfigure(1, weight=2)
         tab.rowconfigure(0, weight=1)
-        left = ttk.Frame(tab)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        column = theme.ScrollColumn(tab, width=px(500))
+        column.grid(row=0, column=0, sticky="nsew", padx=(0, px(16)))
+        left = column.inner
         left.columnconfigure(0, weight=1)
-        right = ttk.Frame(tab)
+        right = ttk.Frame(tab, style="Page.TFrame")
         right.grid(row=0, column=1, sticky="nsew")
         self.v: dict[str, tk.Variable] = {}
-        label_w = tkfont.nametofont("TkDefaultFont").measure("Astrocyte territory") + 14
+        label_w = self.label_w = tkfont.nametofont("AstridLabel").measure("ASTROCYTE TERRITORY") + px(20)
+        gap = px(14)
 
         # 1. data
-        data = ttk.LabelFrame(left, text=" 1. Data ", padding=6)
-        data.grid(row=0, column=0, sticky="ew")
-        data.columnconfigure(1, weight=1)
+        outer, data, _ = theme.panel(left, "Data", "the movie and its ROIs", step="1")
+        outer.grid(row=0, column=0, sticky="ew")
+        data.columnconfigure(0, weight=1)
         self.v["source"] = tk.StringVar(value="masks")
-        row = ttk.Frame(data)
-        row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 4))
-        for value, text in (("masks", "A movie and ROI masks"), ("suite2p", "A Suite2p folder"),
-                            ("caiman", "A CaImAn result")):
-            ttk.Radiobutton(row, text=text, value=value, variable=self.v["source"],
-                            command=self._source_changed).pack(side="left", padx=(0, 12))
+        theme.segmented(data, self.v["source"], [("masks", "Movie and ROI masks"), ("suite2p", "Suite2p folder"),
+                                                 ("caiman", "CaImAn result")],
+                        self._source_changed).grid(row=0, column=0, sticky="w", pady=(0, px(10)))
 
         self.masks_frame = ttk.Frame(data)
-        self.masks_frame.grid(row=1, column=0, columnspan=3, sticky="ew")
+        self.masks_frame.grid(row=1, column=0, sticky="ew")
         self.masks_frame.columnconfigure(1, weight=1)
         self.masks_frame.columnconfigure(0, minsize=label_w)
         f = self.masks_frame
-        ttk.Label(f, text="Movies").grid(row=0, column=0, sticky="nw", pady=2)
-        box = ttk.Frame(f)
-        box.grid(row=0, column=1, sticky="ew", pady=2)
-        box.columnconfigure(0, weight=1)
-        self.movie_list = tk.Listbox(box, height=3, activestyle="none", exportselection=False)
-        self.movie_list.grid(row=0, column=0, sticky="ew")
+        self._label(f, "Movies", 0, top=True)
+        well = ttk.Frame(f, style="Well.TFrame")
+        well.grid(row=0, column=1, sticky="ew", pady=px(4))
+        well.columnconfigure(0, weight=1)
+        self.movie_list = tk.Listbox(well, height=3, activestyle="none", exportselection=False,
+                                     background=theme.SURFACE2)
+        self.movie_list.grid(row=0, column=0, sticky="ew", padx=px(6), pady=px(3))
         buttons = ttk.Frame(f)
-        buttons.grid(row=0, column=2, sticky="n", padx=(4, 0))
+        buttons.grid(row=0, column=2, sticky="n", padx=(px(8), 0), pady=px(4))
         ttk.Button(buttons, text="Add...", command=self.add_movies).pack(fill="x")
-        ttk.Button(buttons, text="Remove", command=self.remove_movie).pack(fill="x", pady=(2, 0))
-        ttk.Label(f, text="TIFF, HDF5 or NPY, raw fluorescence. Several recordings of one field are each fitted "
-                  "on their own.", foreground="gray", wraplength=NOTE_W).grid(row=1, column=1, columnspan=2, sticky="w")
+        ttk.Button(buttons, text="Remove", command=self.remove_movie).pack(fill="x", pady=(px(6), 0))
+        self._note(f, 1, "TIFF, HDF5 or NPY, raw fluorescence. Several recordings of one field are each fitted on "
+                   "their own.")
         self.v["rois"] = tk.StringVar()
         self._file_row(f, 2, "ROI masks", self.v["rois"], self.choose_rois)
-        ttk.Label(f, text="A Fiji ROI set (.zip), a label or binary image (.tif), or .npy, .npz, .mat.",
-                  foreground="gray", wraplength=NOTE_W).grid(row=3, column=1, columnspan=2, sticky="w")
-        ttk.Label(f, text="Astrocyte territory").grid(row=4, column=0, sticky="w", pady=(6, 2))
+        self._note(f, 3, "A Fiji ROI set (.zip), a label or binary image (.tif), or .npy, .npz, .mat.")
+        self._label(f, "Astrocyte territory", 4)
         self.v["territory"] = tk.StringVar(value="none")
-        row = ttk.Frame(f)
-        row.grid(row=4, column=1, columnspan=2, sticky="w", pady=(6, 2))
-        for value, text in (("none", "None"), ("masks", "A mask file"), ("aqua2", "AQuA2 results")):
-            ttk.Radiobutton(row, text=text, value=value, variable=self.v["territory"],
-                            command=self._territory_changed).pack(side="left", padx=(0, 12))
+        theme.segmented(f, self.v["territory"], [("none", "None"), ("masks", "A mask file"),
+                                                 ("aqua2", "AQuA2 results")],
+                        self._territory_changed).grid(row=4, column=1, columnspan=2, sticky="w", pady=px(4))
         self.v["territory_masks"] = tk.StringVar()
-        self.terr_row = self._file_row(f, 5, "    Territory file", self.v["territory_masks"], self.choose_territory)
+        self.terr_row = self._file_row(f, 5, "Territory file", self.v["territory_masks"], self.choose_territory)
         self.v["aqua2"] = tk.StringVar()
-        self.aqua_row = self._file_row(f, 6, "    AQuA2 results", self.v["aqua2"], self.choose_aqua2)
+        self.aqua_row = self._file_row(f, 6, "AQuA2 results", self.v["aqua2"], self.choose_aqua2)
         self.v["fps"] = tk.StringVar()
         self._entry_row(f, 7, "Frame rate", self.v["fps"], "frames per second")
 
@@ -235,9 +280,8 @@ class App:
         self._file_row(self.s2p_frame, 0, "Plane folder", self.v["suite2p_folder"], self.choose_suite2p)
         self.v["all_rois"] = tk.BooleanVar(value=False)
         ttk.Checkbutton(self.s2p_frame, text="All ROIs, not only those Suite2p marks as cells",
-                        variable=self.v["all_rois"]).grid(row=1, column=1, columnspan=2, sticky="w")
-        ttk.Label(self.s2p_frame, text="Uses Suite2p's registered movie (data.bin) and frame rate.",
-                  foreground="gray", wraplength=NOTE_W).grid(row=2, column=1, columnspan=2, sticky="w")
+                        variable=self.v["all_rois"]).grid(row=1, column=1, columnspan=2, sticky="w", pady=px(4))
+        self._note(self.s2p_frame, 2, "Uses Suite2p's registered movie (data.bin) and frame rate.")
 
         self.cai_frame = ttk.Frame(data)
         self.cai_frame.columnconfigure(1, weight=1)
@@ -246,37 +290,38 @@ class App:
         self._file_row(self.cai_frame, 0, "Result file", self.v["caiman_file"], self.choose_caiman)
         self.v["caiman_movie"] = tk.StringVar()
         self._file_row(self.cai_frame, 1, "Movie (optional)", self.v["caiman_movie"], self.choose_caiman_movie)
-        ttk.Label(self.cai_frame, text="Without a movie, the motion-corrected memmap the run saved.",
-                  foreground="gray", wraplength=NOTE_W).grid(row=2, column=1, columnspan=2, sticky="w")
+        self._note(self.cai_frame, 2, "Without a movie, the motion-corrected memmap the run saved.")
 
         # 2. recording
-        rec = ttk.LabelFrame(left, text=" 2. Recording ", padding=6)
-        rec.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        outer, rec, _ = theme.panel(left, "Recording", "its scale and indicator", step="2")
+        outer.grid(row=1, column=0, sticky="ew", pady=(gap, 0))
         rec.columnconfigure(1, weight=1)
         rec.columnconfigure(0, minsize=label_w)
         self.v["um_per_px"] = tk.StringVar()
         self.um_note = self._entry_row(rec, 0, "Pixel size", self.v["um_per_px"], "micrometres per pixel")
-        ttk.Label(rec, text="Indicator").grid(row=1, column=0, sticky="w", pady=2)
+        self._label(rec, "Indicator", 1)
         self.v["indicator"] = tk.StringVar(value=INDICATORS[0][0])
         combo = ttk.Combobox(rec, textvariable=self.v["indicator"], state="readonly",
-                             values=[name for name, _, _ in INDICATORS], width=32)
-        combo.grid(row=1, column=1, sticky="w", pady=2)
+                             values=[name for name, _, _ in INDICATORS], width=30)
+        combo.grid(row=1, column=1, columnspan=2, sticky="w", pady=px(4))
         combo.bind("<<ComboboxSelected>>", lambda _e: self._indicator_chosen())
+        self._label(rec, "Time constants", 2)
         taus = ttk.Frame(rec)
-        taus.grid(row=2, column=1, sticky="w")
+        taus.grid(row=2, column=1, columnspan=2, sticky="w", pady=px(4))
         self.v["tau_r"], self.v["tau_d"] = tk.StringVar(), tk.StringVar()
-        ttk.Label(taus, text="Rise").pack(side="left")
-        ttk.Entry(taus, textvariable=self.v["tau_r"], width=8).pack(side="left", padx=(4, 2))
-        ttk.Label(taus, text="s     Decay").pack(side="left")
-        ttk.Entry(taus, textvariable=self.v["tau_d"], width=8).pack(side="left", padx=(4, 2))
-        ttk.Label(taus, text="s (time constants)").pack(side="left")
+        ttk.Label(taus, text="rise").pack(side="left")
+        ttk.Entry(taus, textvariable=self.v["tau_r"], width=7).pack(side="left", padx=(px(8), px(4)))
+        ttk.Label(taus, text="s", style="Muted.TLabel").pack(side="left")
+        ttk.Label(taus, text="decay").pack(side="left", padx=(px(18), 0))
+        ttk.Entry(taus, textvariable=self.v["tau_d"], width=7).pack(side="left", padx=(px(8), px(4)))
+        ttk.Label(taus, text="s", style="Muted.TLabel").pack(side="left")
         for k in ("tau_r", "tau_d"):
             self.v[k].trace_add("write", lambda *_: self._taus_typed())
-        ttk.Label(rec, text=INDICATOR_NOTE, foreground="gray", wraplength=NOTE_W).grid(row=3, column=1, sticky="w")
+        self._note(rec, 3, INDICATOR_NOTE)
 
         # 3. results
-        res = ttk.LabelFrame(left, text=" 3. Results ", padding=6)
-        res.grid(row=2, column=0, sticky="ew", pady=(6, 0))
+        outer, res, _ = theme.panel(left, "Results", "where the run writes", step="3")
+        outer.grid(row=2, column=0, sticky="ew", pady=(gap, 0))
         res.columnconfigure(1, weight=1)
         res.columnconfigure(0, minsize=label_w)
         self.v["out"] = tk.StringVar()
@@ -284,85 +329,131 @@ class App:
 
         # advanced
         self.adv_shown = tk.BooleanVar(value=False)
-        ttk.Checkbutton(left, text="Show the advanced settings (the paper's defaults)", variable=self.adv_shown,
-                        command=self._advanced_toggled).grid(row=3, column=0, sticky="w", pady=(6, 0))
-        self.adv = ttk.LabelFrame(left, text=" Advanced ", padding=6)
-        a = self.adv
+        self.b_adv = ttk.Button(left, style="PageLink.TButton", command=self._toggle_advanced)
+        self.b_adv.grid(row=3, column=0, sticky="w", pady=(px(10), 0))
+        self.adv, a, _ = theme.panel(left, "Advanced settings", "the paper's defaults")
+        a.columnconfigure(1, weight=1)
         defaults = astrid.Settings()
         specs = [("kappa_d", "κ drive", defaults.kappa_d), ("kappa_np", "κ neuropil", defaults.kappa_np),
                  ("kappa_a", "κ astrocyte", defaults.kappa_a), ("kappa_rho", "κ evidence", defaults.kappa_rho)]
+        kappas = ttk.Frame(a)
+        kappas.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, px(6)))
         for j, (k, text, default) in enumerate(specs):
             self.v[k] = tk.StringVar(value=f"{default:g}")
-            ttk.Label(a, text=text).grid(row=0, column=2 * j, sticky="e", padx=(8 if j else 0, 2))
-            ttk.Entry(a, textvariable=self.v[k], width=6).grid(row=0, column=2 * j + 1, sticky="w")
+            ttk.Label(kappas, text=text).pack(side="left", padx=(px(18) if j else 0, px(8)))
+            ttk.Entry(kappas, textvariable=self.v[k], width=6).pack(side="left")
         self.v["neuropil_cap"] = tk.BooleanVar(value=True)
-        ttk.Checkbutton(a, text="Neuropil cap", variable=self.v["neuropil_cap"]).grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self.v["export_components"] = tk.BooleanVar(value=False)
-        ttk.Checkbutton(a, text="Also save every component", variable=self.v["export_components"]).grid(
-            row=1, column=2, columnspan=4, sticky="w", pady=(4, 0))
+        checks = ttk.Frame(a)
+        checks.grid(row=1, column=0, columnspan=3, sticky="w", pady=px(4))
+        ttk.Checkbutton(checks, text="Neuropil cap", variable=self.v["neuropil_cap"]).pack(side="left")
+        ttk.Checkbutton(checks, text="Also save every component", variable=self.v["export_components"]).pack(
+            side="left", padx=(px(24), 0))
         self.v["border_px"] = tk.StringVar(value="0")
-        ttk.Label(a, text="Border margin").grid(row=2, column=0, sticky="e", pady=(4, 0))
-        ttk.Entry(a, textvariable=self.v["border_px"], width=6).grid(row=2, column=1, sticky="w", pady=(4, 0))
-        ttk.Label(a, text="pixels not fitted at the edge").grid(row=2, column=2, columnspan=3, sticky="w",
-                                                                 pady=(4, 0))
         self.v["overlaps"] = tk.StringVar(value="")
-        ttk.Label(a, text="Overlaps").grid(row=3, column=0, sticky="e", pady=(4, 0))
-        ttk.Combobox(a, textvariable=self.v["overlaps"], state="readonly", values=["", "refuse", "nearest"],
-                     width=8).grid(row=3, column=1, sticky="w", pady=(4, 0))
-        ttk.Label(a, text="pixels in several masks: refuse, or give to the nearest ROI (empty: the command's "
-                  "default)").grid(row=3, column=2, columnspan=6, sticky="w", pady=(4, 0))
         self.v["workers"] = tk.StringVar(value="0")
-        ttk.Label(a, text="Processes").grid(row=4, column=0, sticky="e", pady=(4, 0))
-        ttk.Entry(a, textvariable=self.v["workers"], width=6).grid(row=4, column=1, sticky="w", pady=(4, 0))
-        ttk.Label(a, text=f"fit ROIs in parallel (0: one at a time; this computer has {os.cpu_count()} cores)"
-                  ).grid(row=4, column=2, columnspan=6, sticky="w", pady=(4, 0))
+        for r, (label, widget, note) in enumerate((
+                ("Border margin", ttk.Entry(a, textvariable=self.v["border_px"], width=6),
+                 "pixels not fitted at the edge"),
+                ("Overlaps", ttk.Combobox(a, textvariable=self.v["overlaps"], state="readonly",
+                                          values=["", "refuse", "nearest"], width=8),
+                 "pixels in several masks: refuse, or give to the nearest ROI (empty: the command's default)"),
+                ("Processes", ttk.Entry(a, textvariable=self.v["workers"], width=6),
+                 f"fit ROIs in parallel (0: one at a time; this computer has {os.cpu_count()} cores)")), start=2):
+            self._label(a, label, r)
+            widget.grid(row=r, column=1, sticky="w", pady=px(4))
+            hint = ttk.Label(a, text=note, style="Muted.TLabel", wraplength=px(NOTE_W))
+            hint.grid(row=r, column=2, sticky="w", padx=(px(10), 0))
+            self._fit_width(a, hint, label_w + px(110))
+        a.columnconfigure(2, weight=1)
+        a.columnconfigure(1, weight=0)
 
-        # right: actions, progress, messages
+        # right: the run and its messages
         right.columnconfigure(0, weight=1)
-        right.rowconfigure(4, weight=1)
-        acts = ttk.Frame(right)
+        right.rowconfigure(1, weight=1)
+        holder: dict[str, ttk.Label] = {}
+
+        def pill_slot(head: ttk.Frame) -> None:
+            holder["pill"] = ttk.Label(head)
+            holder["pill"].pack(side="right")
+        outer, run, _ = theme.panel(right, "Run", right=pill_slot)
+        outer.grid(row=0, column=0, sticky="ew")
+        self.status_pill = holder["pill"]
+        run.columnconfigure(0, weight=1)
+        acts = ttk.Frame(run)
         acts.grid(row=0, column=0, sticky="ew")
-        self.b_example = ttk.Button(acts, text="Try the example", command=self.try_example)
+        self.b_run = ttk.Button(acts, text="Run", style="Primary.TButton", command=self.start_run)
         self.b_check = ttk.Button(acts, text="Check inputs", command=self.check_inputs)
-        self.b_run = ttk.Button(acts, text="Run", command=self.start_run)
-        self.b_stop = ttk.Button(acts, text="Stop", command=self.stop_run, state="disabled")
-        for b in (self.b_example, self.b_check, self.b_run, self.b_stop):
-            b.pack(side="left", padx=(0, 4))
-        self.progress = ttk.Progressbar(right, mode="determinate", maximum=1000)
-        self.progress.grid(row=1, column=0, sticky="ew", pady=(10, 2))
+        self.b_example = ttk.Button(acts, text="Try the example", command=self.try_example)
+        self.b_stop = ttk.Button(acts, text="Stop", style="Danger.TButton", command=self.stop_run, state="disabled")
+        self.b_run.pack(side="left")
+        self.b_check.pack(side="left", padx=(px(8), 0))
+        self.b_example.pack(side="left", padx=(px(8), 0))
+        self.b_stop.pack(side="right")
+        self.progress = ttk.Progressbar(run, mode="determinate", maximum=1000)
+        self.progress.grid(row=1, column=0, sticky="ew", pady=(px(16), px(8)))
         self.status = tk.StringVar(value="Fill in the form, or try the example.")
-        ttk.Label(right, textvariable=self.status, wraplength=380).grid(row=2, column=0, sticky="w")
-        ttk.Label(right, text="Messages").grid(row=3, column=0, sticky="w", pady=(10, 0))
-        frame = ttk.Frame(right)
-        frame.grid(row=4, column=0, sticky="nsew")
-        frame.rowconfigure(0, weight=1)
-        frame.columnconfigure(0, weight=1)
-        self.log_text = tk.Text(frame, height=10, wrap="word", state="disabled", font="TkFixedFont")
+        ttk.Label(run, textvariable=self.status, style="Muted.TLabel", wraplength=px(380)).grid(row=2, column=0,
+                                                                                               sticky="w")
+        self.set_status("ready", "Ready")
+        outer, msgs, _ = theme.panel(right, "Messages", "what the run reports", pad=(px(4), px(4), px(4), px(4)))
+        outer.grid(row=1, column=0, sticky="nsew", pady=(gap, 0))
+        msgs.rowconfigure(0, weight=1)
+        msgs.columnconfigure(0, weight=1)
+        self.log_text = tk.Text(msgs, width=44, height=10, wrap="word", state="disabled", padx=px(10), pady=px(8))
         self.log_text.grid(row=0, column=0, sticky="nsew")
-        scroll = ttk.Scrollbar(frame, command=self.log_text.yview)
-        scroll.grid(row=0, column=1, sticky="ns")
-        self.log_text["yscrollcommand"] = scroll.set
+        theme.scrollbar(msgs, self.log_text, row=0, column=1, sticky="ns")
         self._source_changed()
         self._territory_changed()
+        self._advanced_toggled()
+
+    def _label(self, parent: ttk.Frame, text: str, row: int, top: bool = False) -> ttk.Label:
+        """A field's name, in the small capitals of the theme."""
+        label = ttk.Label(parent, text=text.upper(), style="Field.TLabel")
+        label.grid(row=row, column=0, sticky="nw" if top else "w", padx=(0, self.px(10)),
+                   pady=(self.px(10), 0) if top else 0)
+        return label
+
+    def _note(self, parent: ttk.Frame, row: int, text: str) -> ttk.Label:
+        """A line of help in gray under a field, wrapped to the panel's width."""
+        note = ttk.Label(parent, text=text, style="Muted.TLabel", wraplength=self.px(NOTE_W))
+        note.grid(row=row, column=1, columnspan=2, sticky="w", pady=(0, self.px(6)))
+        self._fit_width(parent, note, self.label_w)
+        return note
+
+    def _fit_width(self, parent: tk.Misc, label: ttk.Label, beside: int) -> None:
+        """``label`` wraps at ``parent``'s width less its padding and ``beside`` (what stands to its left)."""
+        pads = [int(float(str(v))) for v in parent.tk.splitlist(parent.cget("padding") or "0")] or [0]
+        across = pads[0] + (pads[2] if len(pads) > 2 else pads[0])
+
+        def fit(event: Any) -> None:
+            width = max(event.width - across - beside - self.px(8), self.px(160))
+            if str(label.cget("wraplength")) != str(width):          # a change of layout only when it changes
+                label.configure(wraplength=width)
+        parent.bind("<Configure>", fit, add="+")
 
     def _file_row(self, parent: ttk.Frame, row: int, label: str, var: tk.Variable, choose: Any) -> list[tk.Widget]:
-        w1 = ttk.Label(parent, text=label)
-        w1.grid(row=row, column=0, sticky="w", pady=2)
+        px = self.px
+        w1 = self._label(parent, label, row)
         w2 = ttk.Entry(parent, textvariable=var)
-        w2.grid(row=row, column=1, sticky="ew", pady=2)
+        w2.grid(row=row, column=1, sticky="ew", pady=px(4))
         w3 = ttk.Button(parent, text="Browse...", command=choose)
-        w3.grid(row=row, column=2, sticky="ew", padx=(4, 0), pady=2)
+        w3.grid(row=row, column=2, sticky="ew", padx=(px(8), 0), pady=px(4))
         return [w1, w2, w3]
 
     def _entry_row(self, parent: ttk.Frame, row: int, label: str, var: tk.Variable, unit: str) -> ttk.Label:
-        ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=2)
+        px = self.px
+        self._label(parent, label, row)
         inner = ttk.Frame(parent)
-        inner.grid(row=row, column=1, columnspan=2, sticky="w", pady=2)
+        inner.grid(row=row, column=1, columnspan=2, sticky="w", pady=px(4))
         ttk.Entry(inner, textvariable=var, width=10).pack(side="left")
-        note = ttk.Label(inner, text=unit)
-        note.pack(side="left", padx=(4, 0))
+        note = ttk.Label(inner, text=unit, style="Muted.TLabel")
+        note.pack(side="left", padx=(px(8), 0))
         return note
+
+    def set_status(self, kind: str, text: str) -> None:
+        """The pill at the top of the Run panel: ready, busy, done, error or stopped."""
+        theme.set_status(self.status_pill, kind, text)
 
     # ------------------------------------------------------------------------------- form behaviour
     def _source_changed(self) -> None:
@@ -380,11 +471,17 @@ class App:
             for w in widgets:
                 w.grid() if on else w.grid_remove()
 
+    def _toggle_advanced(self) -> None:
+        self.adv_shown.set(not self.adv_shown.get())
+        self._advanced_toggled()
+
     def _advanced_toggled(self) -> None:
         if self.adv_shown.get():
-            self.adv.grid(row=4, column=0, sticky="ew", pady=(4, 0))
+            self.adv.grid(row=4, column=0, sticky="ew", pady=(self.px(8), 0))
+            self.b_adv.configure(text="Hide the advanced settings")
         else:
             self.adv.grid_remove()
+            self.b_adv.configure(text="Show the advanced settings (the paper's defaults)")
 
     def _indicator_chosen(self) -> None:
         name = self.v["indicator"].get()
@@ -634,6 +731,7 @@ class App:
             return
         self.busy(True)
         self.status.set("Reading the movie and the masks...")
+        self.set_status("busy", "Checking")
         threading.Thread(target=self._check_worker, args=(job,), daemon=True).start()
 
     def _check_worker(self, job: Job) -> None:
@@ -649,9 +747,11 @@ class App:
         self.busy(False)
         if error is not None or report is None:
             self.status.set("The inputs could not be read.")
+            self.set_status("error", "Inputs unreadable")
             messagebox.showerror("Check inputs", str(error), parent=self.root)
             return
         self.status.set("Inputs read: see the check window.")
+        self.set_status("ready", "Inputs read")
         CheckWindow(self.root, report)
 
     # ------------------------------------------------------------------------------- running
@@ -701,6 +801,7 @@ class App:
                           "done": False, "error": None, "t0": time.time()}
         self.progress.config(mode="determinate", value=0)
         self.say(f"--- run started {time.strftime('%Y-%m-%d %H:%M:%S')}: results in {out}")
+        self.set_status("busy", "Running")
         self.busy(True)
         threading.Thread(target=self._read_lines, args=(self.proc,), daemon=True).start()
         self.root.after(100, self._poll)
@@ -763,17 +864,20 @@ class App:
         self.busy(False)
         minutes = (time.time() - st.get("t0", time.time())) / 60
         if st.get("done"):
-            self.status.set(f"Done in {minutes:.1f} min. The results are open in the Results tab.")
+            self.status.set(f"Done in {minutes:.1f} min. The results are open on the Results page.")
+            self.set_status("done", "Done")
             self.say(f"--- run finished in {minutes:.1f} min")
             self.viewer.load(st["out"])
             self.tabs.select(self.results_tab)
         elif st.get("stopped"):
             self.status.set("Stopped.")
+            self.set_status("stopped", "Stopped")
             self.say("--- run stopped")
         else:
             code = proc.returncode if proc is not None else None
             msg = st.get("error") or f"The run ended unexpectedly (exit code {code}); see the messages."
             self.status.set("The run failed.")
+            self.set_status("error", "Failed")
             self.say(f"--- run failed: {msg}")
             messagebox.showerror("Run", f"{msg}\n\nDetails are in {st['out'] / 'log.txt'}", parent=self.root)
         for fn in self.on_run_end:
@@ -860,19 +964,26 @@ class CheckWindow:
     """The movie's mean image with the ROI outlines (yellow) and the territory (green), and the facts."""
 
     def __init__(self, parent: tk.Tk, report: dict[str, Any]) -> None:
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from matplotlib.figure import Figure
+        px = parent._astrid_painter.px  # type: ignore[attr-defined]
         top = tk.Toplevel(parent)
         top.title("ASTRID: check of the inputs")
-        top.geometry("820x760")
-        text = "\n".join(report["facts"])
-        ttk.Label(top, text=text, justify="left", padding=8, wraplength=780).pack(fill="x")
-        fig = Figure(figsize=(7, 6), dpi=100, layout="constrained")
+        top.geometry(f"{px(860)}x{px(820)}")
+        page = ttk.Frame(top, style="Page.TFrame", padding=px(14))
+        page.pack(fill="both", expand=True)
+        outer, facts, _ = theme.panel(page, "What was read")
+        outer.pack(fill="x")
+        ttk.Label(facts, text="\n".join(report["facts"]), justify="left", wraplength=px(780)).pack(anchor="w")
+        terr = report["territory"]
+        outer, body, head = theme.panel(page, "Mean image", "ROI outlines in yellow" + (
+            ", astrocyte territory in green" if terr is not None else ""))
+        outer.pack(fill="both", expand=True, pady=(px(14), 0))
+        fig = Figure(figsize=(7, 6), dpi=100, layout="constrained", facecolor=theme.SURFACE)
         ax = fig.add_subplot()
         img = report["image"]
         lo, hi = image_limits(img)
         ax.imshow(img, cmap="gray", vmin=lo, vmax=hi, interpolation="nearest")
-        terr = report["territory"]
         if terr is not None:
             over = np.zeros((*terr.shape, 4))
             over[terr] = (0.2, 0.9, 0.3, 0.3)
@@ -883,33 +994,38 @@ class CheckWindow:
             for i, m in enumerate(masks.masks):
                 yy, xx = np.nonzero(m)
                 ax.text(xx.mean(), yy.mean(), str(i + 1), color="white", fontsize=7, ha="center", va="center")
-        ax.set_title("Mean image, ROI outlines (yellow)" + (", astrocyte territory (green)" if terr is not None
-                                                            else ""), fontsize=10)
         ax.set_axis_off()
-        canvas = FigureCanvasTkAgg(fig, master=top)
-        NavigationToolbar2Tk(canvas, top).pack(side="bottom", fill="x")
+        canvas = FigureCanvasTkAgg(fig, master=body)
+        tools = theme.FigureTools(head, canvas)
+        tools.frame.pack(side="right")
+        canvas.get_tk_widget().configure(background=theme.SURFACE, highlightthickness=0)
         canvas.get_tk_widget().pack(fill="both", expand=True)
         canvas.draw()
-        self.top, self.fig = top, fig
+        self.top, self.fig, self.tools = top, fig, tools
 
 
 def ask_choice(parent: tk.Misc, title: str, text: str, options: list[str]) -> int | None:
     """A small dialog: pick one of ``options``; its index, or None if cancelled."""
+    px = parent._root()._astrid_painter.px  # type: ignore[attr-defined]
     top = tk.Toplevel(parent)
     top.title(title)
     top.transient(parent)
-    ttk.Label(top, text=text, padding=8, wraplength=420).pack()
+    page = ttk.Frame(top, style="Page.TFrame", padding=px(14))
+    page.pack(fill="both", expand=True)
+    outer, body, _ = theme.panel(page)
+    outer.pack(fill="both", expand=True)
+    ttk.Label(body, text=text, wraplength=px(440)).pack(anchor="w", pady=(0, px(10)))
     var = tk.StringVar(value=options[0])
-    ttk.Combobox(top, textvariable=var, values=options, state="readonly", width=60).pack(padx=8)
+    ttk.Combobox(body, textvariable=var, values=options, state="readonly", width=60).pack(fill="x")
     result: list[int | None] = [None]
 
     def ok() -> None:
         result[0] = options.index(var.get())
         top.destroy()
-    row = ttk.Frame(top, padding=8)
-    row.pack()
-    ttk.Button(row, text="OK", command=ok).pack(side="left", padx=4)
-    ttk.Button(row, text="Cancel", command=top.destroy).pack(side="left", padx=4)
+    row = ttk.Frame(body)
+    row.pack(anchor="e", pady=(px(14), 0))
+    ttk.Button(row, text="Cancel", command=top.destroy).pack(side="left")
+    ttk.Button(row, text="OK", style="Primary.TButton", command=ok).pack(side="left", padx=(px(8), 0))
     top.grab_set()
     parent.wait_window(top)
     return result[0]
@@ -920,44 +1036,57 @@ class Viewer:
     """The Results tab: the ROIs on the mean image (click one to pick it) and its traces."""
 
     def __init__(self, tab: ttk.Frame, app: App) -> None:
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from matplotlib.figure import Figure
         self.app = app
+        px = app.px
         self.folder: Path | None = None
         self.rec_dirs: list[Path] = []
         self.data: dict[str, Any] | None = None
-        top = ttk.Frame(tab)
-        top.pack(fill="x")
-        ttk.Button(top, text="Open results folder...", command=self.choose_folder).pack(side="left")
-        self.b_files = ttk.Button(top, text="Show the files", command=self.show_files, state="disabled")
-        self.b_files.pack(side="left", padx=4)
-        ttk.Label(top, text="   Recording").pack(side="left")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(1, weight=1)
+        outer, bar, _ = theme.panel(tab, pad=(px(12), px(10), px(14), px(10)))
+        outer.grid(row=0, column=0, sticky="ew")
+        bar.columnconfigure(4, weight=1)
+        ttk.Button(bar, text="Open results folder...", command=self.choose_folder).grid(row=0, column=0, sticky="w")
+        self.b_files = ttk.Button(bar, text="Show the files", command=self.show_files, state="disabled")
+        self.b_files.grid(row=0, column=1, padx=(px(8), 0))
+        ttk.Label(bar, text="RECORDING", style="Field.TLabel").grid(row=0, column=2, padx=(px(24), px(8)))
         self.rec = tk.StringVar()
-        self.rec_box = ttk.Combobox(top, textvariable=self.rec, state="readonly", width=40)
-        self.rec_box.pack(side="left", padx=4)
+        self.rec_box = ttk.Combobox(bar, textvariable=self.rec, state="readonly", width=34)
+        self.rec_box.grid(row=0, column=3, sticky="w")
         self.rec_box.bind("<<ComboboxSelected>>", lambda _e: self.show_recording())
+        self.fitted = ttk.Label(bar)
+        self.fitted.grid(row=0, column=5, sticky="e")
         self.where = tk.StringVar(value="No results open. Run, or open a results folder.")
-        ttk.Label(tab, textvariable=self.where, foreground="gray").pack(fill="x", pady=(4, 2))
+        ttk.Label(bar, textvariable=self.where, style="Muted.TLabel").grid(row=1, column=0, columnspan=6, sticky="w",
+                                                                           pady=(px(8), 0))
         body = ttk.Panedwindow(tab, orient="horizontal")
-        body.pack(fill="both", expand=True)
-        left = ttk.Frame(body)
-        self.roi_list = tk.Listbox(left, width=34, activestyle="none", exportselection=False)
-        self.roi_list.pack(side="left", fill="y")
-        scroll = ttk.Scrollbar(left, command=self.roi_list.yview)
-        scroll.pack(side="left", fill="y")
-        self.roi_list["yscrollcommand"] = scroll.set
+        body.grid(row=1, column=0, sticky="nsew", pady=(px(14), 0))
+        lpanel, left, _ = theme.panel(body, "ROIs", pad=(px(4), px(4), px(4), px(4)))
+        left.rowconfigure(0, weight=1)
+        left.columnconfigure(0, weight=1)
+        self.roi_list = tk.Listbox(left, width=24, activestyle="none", exportselection=False)
+        self.roi_list.grid(row=0, column=0, sticky="nsew", padx=(px(6), 0), pady=px(2))
+        theme.scrollbar(left, self.roi_list, row=0, column=1, sticky="ns")
         self.roi_list.bind("<<ListboxSelect>>", lambda _e: self.show_roi())
-        body.add(left, weight=0)
-        right = ttk.Frame(body)
-        body.add(right, weight=1)
-        self.fig = Figure(figsize=(8, 6), dpi=100, layout="constrained")
+        body.add(lpanel, weight=0)
+        rpanel, right, head = theme.panel(body, "Traces", "click an ROI on the image to show its traces")
+        body.add(rpanel, weight=1)
+        self.fig = Figure(figsize=(8, 6), dpi=100, layout="constrained", facecolor=theme.SURFACE)
         grid = self.fig.add_gridspec(2, 1, height_ratios=[3, 2])
         self.ax_img = self.fig.add_subplot(grid[0])
         self.ax_tr = self.fig.add_subplot(grid[1])
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
+        assert head is not None
+        self.tools = theme.FigureTools(head, self.canvas)
+        self.tools.frame.pack(side="right")
         self.info = tk.StringVar()
-        ttk.Label(right, textvariable=self.info, padding=(4, 2)).pack(side="bottom", fill="x")
-        NavigationToolbar2Tk(self.canvas, right).pack(side="bottom", fill="x")
+        self.legend = tk.StringVar()
+        ttk.Label(right, textvariable=self.info, padding=(px(4), px(4), 0, 0)).pack(side="bottom", fill="x")
+        ttk.Label(right, textvariable=self.legend, style="Muted.TLabel", padding=(px(4), 0)).pack(side="bottom",
+                                                                                                  fill="x")
+        self.canvas.get_tk_widget().configure(background=theme.SURFACE, highlightthickness=0)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._clicked)
         self._blank()
@@ -1032,7 +1161,9 @@ class Viewer:
             label = f"ROI {i + 1}" + ("" if name == f"ROI {i + 1}" else f"  ({name})")
             self.roi_list.insert("end", f"{label}{mark}")
         fitted = int(np.sum(self.data["fitted"]))
-        self.where.set(f"{d}   ({fitted} of {len(self.data['names'])} ROIs fitted)")
+        n = len(self.data["names"])
+        self.where.set(str(d))
+        theme.set_status(self.fitted, "done" if fitted == n else "ready", f"{fitted} of {n} ROIs fitted")
         self.ax_img.clear()                                 # a new recording starts unzoomed
         first = int(np.argmax(self.data["fitted"])) if fitted else 0
         self.select(first)
@@ -1074,25 +1205,25 @@ class Viewer:
         if limits is not None:
             ax.set_xlim(limits[0])
             ax.set_ylim(limits[1])
-        ax.set_title("Click an ROI to show its traces\nyellow: ROIs, red: the one shown"
-                     + (", green: astrocyte territory" if d["territory"] is not None else ""), fontsize=9)
+        self.legend.set("Yellow: the ROIs. Red: the ROI shown." + (
+            " Green: astrocyte territory." if d["territory"] is not None else ""))
         ax.set_axis_off()
         tr = self.ax_tr
         tr.clear()
         t = np.arange(d["dff"].shape[1]) / d["fps"]
         if d["fitted"][i]:
-            tr.plot(t, 100 * d["plain"][i], color="0.6", lw=0.7, label="plain ROI average")
-            tr.plot(t, 100 * d["dff"][i], color="tab:red", lw=0.8, label="ASTRID")
-            tr.legend(loc="upper right", fontsize=8, frameon=False, ncol=2)
+            tr.plot(t, 100 * d["plain"][i], color=theme.EDGE, lw=0.8, label="plain ROI average")
+            tr.plot(t, 100 * d["dff"][i], color=theme.ACCENT, lw=0.9, label="ASTRID")
+            tr.legend(loc="upper right", fontsize=8, frameon=False, ncol=2, labelcolor=theme.MUTED)
         else:
             tr.text(0.5, 0.5, f"Not fitted: {d['error'][i] or 'see rois.csv'}", ha="center", va="center",
-                    transform=tr.transAxes)
+                    transform=tr.transAxes, color=theme.MUTED)
         tr.set_xlabel("Time (s)", fontsize=9)
         tr.set_ylabel(r"$\Delta F/F_0$ (%)", fontsize=9)
-        tr.tick_params(labelsize=8)
-        tr.spines[["top", "right"]].set_visible(False)
+        theme.style_axes(tr)
         name = d["names"][i]
-        tr.set_title(f"ROI {i + 1}" + ("" if name == f"ROI {i + 1}" else f": {name}"), fontsize=10)
+        tr.set_title(f"ROI {i + 1}" + ("" if name == f"ROI {i + 1}" else f": {name}"), fontsize=10, loc="left",
+                     fontweight="semibold", color=theme.INK)
         self.canvas.draw_idle()
         px = int(d["masks"][i].sum())
         area = f" ({px * d['um'] ** 2:.0f} square micrometres)" if d["um"] else ""
@@ -1132,6 +1263,7 @@ def run_app(results: str | None = None, smoke: str | None = None) -> int:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)    # sharp text on scaled screens
         except (AttributeError, OSError):
             pass
+    theme.load_fonts()                 # before Tk starts, so its font list has them from the beginning
     root = tk.Tk()
     app = App(root)
 

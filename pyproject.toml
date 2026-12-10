@@ -48,6 +48,9 @@ version = { attr = "astrid.__version__" }
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"astrid.gui" = ["fonts/*.ttf", "fonts/OFL.txt", "fonts/README.md"]   # the window's IBM Plex type (SIL OFL 1.1)
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "reproduce/tuncat_eval", "reproduce/tuncat_peers"]
 markers = ["slow: a full fit on a synthetic movie (seconds)"]

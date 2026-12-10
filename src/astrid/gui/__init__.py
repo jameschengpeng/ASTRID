@@ -40,8 +40,8 @@ def log_dir() -> Path:
 
 
 def window_check() -> int:
-    """The window's parts without showing it: Tk, matplotlib's Tk canvas, and the readers' packages. 0 when they
-    work (the self-test's second half; the fit alone would not notice a broken Tk)."""
+    """The window's parts without showing it: Tk, the window's theme and fonts, matplotlib's Tk canvas, and the
+    readers' packages. 0 when they work (the self-test's second half; the fit alone would not notice a broken Tk)."""
     try:
         import tkinter as tk
 
@@ -50,8 +50,12 @@ def window_check() -> int:
         import tifffile  # noqa: F401
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from matplotlib.figure import Figure
+
+        from astrid.gui import theme
+        theme.load_fonts()
         root = tk.Tk()
         root.withdraw()
+        theme.apply(root)
         fig = Figure(figsize=(2, 2))
         fig.add_subplot().plot([0, 1], [0, 1])
         canvas = FigureCanvasTkAgg(fig, master=root)
